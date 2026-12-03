@@ -34,9 +34,10 @@ concurrency:
 # rather than the real signal it is -- so raise that input here before the
 # suite reaches it.
 #
-# `profile: quick` runs at step 500 instead of 20, a few minutes instead of
-# most of an hour, so a pull request that changes C gets an answer while it is
-# open; the push to main, a `full-ci` label, or a dispatch runs at step 20.
+# `profile: quick` runs at step 500, a few minutes instead of the most of an
+# hour step 20 took, so a pull request that changes C gets an answer while it
+# is open; the push to main, a `full-ci` label, or a dispatch runs at step 100,
+# the sensitive step since 2026-12-03 (r-actions v1.49.0).
 #
 # Tests are deliberately not in the path filter. A test can reveal a PROTECT
 # bug but cannot introduce one, so new coverage over unchanged C is caught by
