@@ -616,3 +616,129 @@ test_that("a VARIANT group is refused whole, shredded or not (#93)", {
     )
   }
 })
+
+# --- Corrupt files (#89) ---------------------------------------------------------
+#
+# Each test changes bytes of nested_shapes-plain.parquet (uncompressed, no
+# dictionary pages, one row group) at offsets read from a hex dump with a
+# Thrift compact-protocol decoder; patched_fixture() checks the old byte first.
+#
+# Native guards of qio_file.c that no file can reach from R, and why:
+# - "repetition level of %d, above its maximum": every leaf qio reads has a
+#   maximum repetition level of 1, a bit width of 1, so no bit-packed value
+#   exceeds it, and carquet masks an RLE run's value to the bit width (#88).
+# - "yielded %lld of %lld values": carquet returns 0 values only once the
+#   chunk's footer count is used up, which ends the loop first, or for an
+#   empty page, which it skips; it never returns more than asked. A footer
+#   count above or below what the pages hold fails as "cannot decode"
+#   instead.
+# - "cannot open column" and "cannot inspect column": carquet fails to open
+#   a chunk only for a row group or column out of range or a chunk without
+#   metadata, and each of those already failed carquet's chunk-metadata
+#   call, reported as "cannot read the value count".
+# - "cannot read schema element", "has more leaves than columns" and "does
+#   not describe all %d columns": carquet counts the leaves and builds their
+#   paths from the same schema elements qio walks.
+# - R's "decoded N values for M present entries" (R/parquet-nested.R): C
+#   counts the present values with the same rule, maximum definition level,
+#   and places exactly that many.
+
+test_that("a definition level above its maximum is an error (#89)", {
+  # s.a: maximum definition level 2, a bit width of 2. Its levels are one
+  # bit-packed group, 2,0,1,2 in byte 135; row 2's 0 becomes 3.
+  path <- patched_fixture(
+    "nested_shapes-plain.parquet",
+    list(c(135, 0x92, 0x9e))
+  )
+  expect_error(
+    read_parquet(path, columns = "s"),
+    "column 's.a' of row group 1 has a definition level of 3, above its maximum of 2"
+  )
+})
+
+test_that("a row group whose first entry continues a row is an error (#89)", {
+  # l.list.element: the first repetition level, bit 0 of byte 598, set to 1.
+  path <- patched_fixture(
+    "nested_shapes-plain.parquet",
+    list(c(598, 0x86, 0x87))
+  )
+  expect_error(
+    read_parquet(path, columns = "l"),
+    "column 'l.list.element' of row group 1 does not start at a row"
+  )
+})
+
+test_that("a negative value count in the footer is an error (#89)", {
+  # s.a's ColumnMetaData num_values, zigzag 0x10 (8), becomes 0x0f (-8).
+  path <- patched_fixture(
+    "nested_shapes-plain.parquet",
+    list(c(2409, 0x10, 0x0f))
+  )
+  expect_error(
+    read_parquet(path, columns = "s"),
+    "cannot read the value count of column 's.a' in row group 1"
+  )
+})
+
+test_that("a footer row count the levels disagree with is an error (#89)", {
+  # The row group's num_rows, zigzag 0x10 (8), becomes 0x12 (9): a struct
+  # leaf and a list leaf each still hold eight rows.
+  path <- patched_fixture(
+    "nested_shapes-plain.parquet",
+    list(c(3748, 0x10, 0x12))
+  )
+  expect_error(
+    read_parquet(path, columns = "s"),
+    "column 's.a' has 8 rows; the file's row groups have 9",
+    fixed = TRUE
+  )
+  expect_error(
+    read_parquet(path, columns = "l"),
+    "column 'l.list.element' has 8 rows; the file's row groups have 9",
+    fixed = TRUE
+  )
+})
+
+test_that("a MAP whose key and value disagree on entries is an error (#89)", {
+  # m.key_value.value gains a tenth level entry: its page header's and
+  # chunk's num_values go from 9 to 10 (zigzag 0x12 to 0x14), and the spare
+  # padding slot after its nine repetition levels (bit 1 of byte 1245)
+  # becomes 1, an extra entry in row 8 at definition level 0, so it has no
+  # value and the row count holds. The key keeps nine.
+  path <- patched_fixture(
+    "nested_shapes-plain.parquet",
+    list(c(1200, 0x12, 0x14), c(3095, 0x12, 0x14), c(1245, 0x00, 0x02))
+  )
+  expect_error(
+    read_parquet(path, columns = "m"),
+    "the key and value of a MAP disagree on their entries"
+  )
+})
+
+test_that("a schema whose groups miscount their children is an error (#89)", {
+  # s's num_children, zigzag 0x08 (4), becomes 3: k moves up beside s, so
+  # the elements after it no longer follow carquet's column paths.
+  path <- patched_fixture(
+    "nested_shapes-plain.parquet",
+    list(c(1829, 0x08, 0x06))
+  )
+  expect_error(read_plan(path), "cannot place leaf 17 in the schema tree")
+  # The root's, zigzag 0x16 (11), becomes 10: tail is left outside it.
+  path <- patched_fixture(
+    "nested_shapes-plain.parquet",
+    list(c(1812, 0x16, 0x14))
+  )
+  expect_error(read_plan(path), "cannot place leaf 17 in the schema tree")
+})
+
+test_that("a schema tree that misses a column is an error (#89)", {
+  file <- open_parquet(ext("nested_shapes.parquet"))
+  withr::defer(close_parquet(file))
+  full <- schema(file)
+  short <- full[-17, ]
+  attr(short, "qio_nodes") <- attr(full, "qio_nodes")
+  expect_error(
+    read_plan(short),
+    "the schema tree does not describe every column"
+  )
+})
