@@ -292,6 +292,52 @@ test_that("unsupported shapes are skipped with one classed message", {
   )
 })
 
+test_that("the skip message names five groups, then a count (#96)", {
+  skip_message <- function(n) {
+    # One unreadable leaf per group, and a second leaf under the first group,
+    # which the text names once.
+    groups <- paste0("g", c(seq_len(n), 1L))
+    plan <- data.frame(
+      path = paste0(groups, ".list.element.v", seq_along(groups)),
+      stringsAsFactors = FALSE
+    )
+    layout <- list(
+      leaves = data.frame(
+        group = groups,
+        reason = "list of structs",
+        stringsAsFactors = FALSE
+      )
+    )
+    tryCatch(
+      qio_message_nested_skipped(plan, layout, seq_along(groups)),
+      qio_message_nested_skipped = identity
+    )
+  }
+  five <- skip_message(5L)
+  six <- skip_message(6L)
+  expect_match(
+    conditionMessage(five),
+    "Skipping 6 nested Parquet columns that qio cannot read: `g1` ",
+    fixed = TRUE
+  )
+  expect_match(
+    conditionMessage(five),
+    "`g5` (list of structs).\n",
+    fixed = TRUE
+  )
+  expect_no_match(conditionMessage(five), "more", fixed = TRUE)
+  expect_match(
+    conditionMessage(six),
+    "`g5` (list of structs), and 1 more.\n",
+    fixed = TRUE
+  )
+  expect_no_match(conditionMessage(six), "`g6`", fixed = TRUE)
+  # The field lists every leaf, whatever the text shows.
+  expect_identical(five$columns$group, paste0("g", c(1:5, 1L)))
+  expect_identical(six$columns$group, paste0("g", c(1:6, 1L)))
+  expect_identical(nrow(six$columns), 7L)
+})
+
 test_that("selecting an unsupported shape is an error naming it", {
   file <- open_parquet(ext("nested_unsupported.parquet"))
   withr::defer(close_parquet(file))
