@@ -275,9 +275,10 @@ metadata.qio_parquet_file <- function(x, ...) {
 #' A `DECIMAL` column is read as `double` with its scale applied, so its values
 #' may be inexact. The unscaled integer survives the conversion only while it
 #' is within `[-2^53, 2^53]`, which every `DECIMAL(p, s)` with `p <= 15`
-#' satisfies; the result is then the `double` nearest the decimal. A read that selects any decimal column signals one
-#' message, of class `qio_message_decimal_double` (inheriting from `message`
-#' and `condition`), however many columns, row groups or batches it covers.
+#' satisfies; the result is then the `double` nearest the decimal. A read that
+#' selects any decimal column signals one message, of class
+#' `qio_message_decimal_double` (inheriting from `message` and `condition`),
+#' however many columns, row groups or batches it covers.
 #' Its `columns` field is a data frame with one row per selected decimal
 #' column: `path` (the complete column path), `physical_type`, and integer
 #' `precision` and `scale`. A caller that has checked those columns can
@@ -770,12 +771,12 @@ qio_column_kinds <- function(plan, columns) {
 
 # One message per read when decimal columns are present. qio reads them as
 # double with the scale applied; exact fixed-point reads are not yet
-# supported, so the values may be inexact and the user is told once. The message is a
-# `qio_message_decimal_double` condition whose `columns` data frame lists the
-# selected decimal leaves, so a caller that has vetted them can muffle exactly
-# those. `schema` and `plan` have one row per leaf, in the same order, and
-# `columns` is the selection qio_select_columns() returned. See
-# .agents/TYPES.md, "Decimal".
+# supported, so the values may be inexact and the user is told once. The
+# message is a `qio_message_decimal_double` condition whose `columns` data
+# frame lists the selected decimal leaves, so a caller that has vetted them can
+# muffle exactly those. `schema` and `plan` have one row per leaf, in the same
+# order, and `columns` is the leaf indexes qio_item_leaves() returned for the
+# selection (NULL for every leaf). See .agents/TYPES.md, "Decimal".
 qio_message_decimal <- function(schema, plan, columns) {
   selected <- if (is.null(columns)) seq_len(nrow(plan)) else columns
   decimal <- selected[which(startsWith(plan$converter[selected], "decimal_"))]

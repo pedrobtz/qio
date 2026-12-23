@@ -210,8 +210,8 @@ qio_resolve_logical <- function(schema, options = qio_read_options()) {
   # DECIMAL reads as double with its scale applied. Exact fixed-point reads are
   # not yet supported; until they are, an approximate number beats the
   # alternatives, which are the unscaled integer or the raw bytes -- both
-  # silently the wrong quantity. This runs before the binary rule so byte-array decimals are not
-  # swallowed by it. TYPES.md, "Decimal".
+  # silently the wrong quantity. This runs before the binary rule so byte-array
+  # decimals are not swallowed by it. TYPES.md, "Decimal".
   is_decimal <- !is.na(schema$logical_type) & schema$logical_type == "DECIMAL"
   if (any(is_decimal)) {
     scale <- qio_parse_decimal_details(schema$logical_details[is_decimal])$scale

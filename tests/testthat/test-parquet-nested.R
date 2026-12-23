@@ -625,7 +625,7 @@ test_that("an assignment that adds rows without a mask is refused (#83)", {
   expect_identical(is_null_struct(s)[[9]], TRUE)
 })
 
-# --- Internal consistency -------------------------------------------------------
+# --- Internal consistency -----------------------------------------------------
 
 test_that("a LIST assembled without its leaf is an internal error", {
   file <- open_parquet(ext("nested_shapes.parquet"))

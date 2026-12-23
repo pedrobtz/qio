@@ -77,8 +77,9 @@ is released before the function returns.
 
 \code{columns} and \code{row_groups} read part of a file and are passed straight to
 \code{\link[=collect]{collect()}}, whose "Conditions" section lists the classes of the errors a
-selection can raise, such as \code{qio_error_unknown_column}. Selecting columns is the single largest speedup available on a
-wide file, because a column that is not selected is never decompressed.
+selection can raise, such as \code{qio_error_unknown_column}. Selecting columns
+is the single largest speedup available on a wide file, because a column
+that is not selected is never decompressed.
 Use \code{\link[=open_parquet]{open_parquet()}} with \code{\link[=collect]{collect()}} for the rest: \code{batch_size}, \code{mmap},
 \code{threads}, and \code{verify_checksums}.
 }
