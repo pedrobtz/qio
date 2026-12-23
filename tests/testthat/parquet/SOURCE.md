@@ -547,6 +547,7 @@ R package reading the same file.
 | `nested_empty.parquet` | `nested_shapes` with zero rows |
 | `nested_long.parquet` | lists ending one entry before, at, and one after qio's 65,536-entry read chunk |
 | `duplicate_paths.parquet` | two columns named `x` (`DATE`, `INT32`) and three named `y` (`TIMESTAMP`, `DOUBLE`, `STRING`), for #44 |
+| `nested_sibling_groups.parquet` | `s: struct<g: struct<v: int32>, g: struct<v: string>>`, two groups sharing a name inside a struct, with a null at each level (#92); written with `pyarrow` 27.0.0 |
 
 ### Delta checkpoints (`delta/`)
 

@@ -248,3 +248,27 @@ dup = pa.Table.from_arrays(
 )
 pq.write_table(dup, path("duplicate_paths.parquet"))
 print("edge, empty, long and duplicate_paths written")
+
+# Two groups that share a name inside a struct (#92). Arrow writes duplicate
+# field names; the schema tree must keep each `g` with its own leaf.
+g_int = pa.StructArray.from_arrays(
+    [pa.array([1, None, 3, None], pa.int32())],
+    ["v"],
+    mask=pa.array([False, False, True, False]),
+)
+g_str = pa.StructArray.from_arrays(
+    [pa.array(["a", "b", None, None], pa.string())],
+    ["v"],
+    mask=pa.array([False, True, False, False]),
+)
+siblings = pa.table(
+    {
+        "id": pa.array([1, 2, 3, 4], pa.int32()),
+        "s": pa.StructArray.from_arrays(
+            [g_int, g_str], ["g", "g"], mask=pa.array([False, False, False, True])
+        ),
+    }
+)
+pq.write_table(siblings, path("nested_sibling_groups.parquet"))
+print("nested_sibling_groups written")
+

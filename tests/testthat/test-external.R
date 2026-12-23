@@ -312,6 +312,56 @@ test_that("columns that share a path each get their own conversion", {
   )
 })
 
+test_that("groups that share a name inside a struct keep their own leaves (#92)", {
+  # s: struct<g: struct<v: int32>, g: struct<v: string>>, written by
+  # tools/generate-nested-fixtures.py. The schema tree matches a leaf's path
+  # to its ancestors by element, not by name, or the second `g` takes the
+  # first one's place.
+  path <- ext("nested_sibling_groups.parquet")
+  struct <- function(columns, null) {
+    out <- structure(
+      columns,
+      row.names = .set_row_names(length(null)),
+      class = "data.frame"
+    )
+    attr(out, "null") <- null
+    class(out) <- c("qio_struct", "data.frame")
+    out
+  }
+  expected <- structure(
+    list(
+      id = 1:4,
+      s = struct(
+        list(
+          g = struct(list(v = c(1L, NA, NA, NA)), c(FALSE, FALSE, TRUE, TRUE)),
+          g = struct(list(v = c("a", NA, NA, NA)), c(FALSE, TRUE, FALSE, TRUE))
+        ),
+        c(FALSE, FALSE, FALSE, TRUE)
+      )
+    ),
+    row.names = .set_row_names(4L),
+    class = "data.frame"
+  )
+  expect_identical(read_parquet(path), expected)
+
+  plan <- read_plan(path)
+  expect_identical(plan$path, c("id", "s.g.v", "s.g.v"))
+  expect_identical(plan$shape, c("flat", "struct", "struct"))
+  expect_identical(plan$r_type, c("integer", "integer", "character"))
+
+  file <- open_parquet(path)
+  withr::defer(close_parquet(file))
+  expect_error(
+    collect(file, columns = "s.g"),
+    class = "qio_error_ambiguous_column"
+  )
+  expect_error(
+    collect(file, columns = "s.g.v"),
+    class = "qio_error_ambiguous_column"
+  )
+  expect_identical(collect(file, columns = "s"), expected["s"])
+})
+
 test_that("all three read APIs agree on the colliding file", {
   path <- ext("name_collision.parquet")
   file <- open_parquet(path)
