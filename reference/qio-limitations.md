@@ -5,7 +5,7 @@ specification than qio exposes. This topic records what is deliberately
 left out and why, so an absent function reads as a decision rather than
 an oversight.
 
-## Not exposed in 0.1.0
+## Not exposed
 
 - Deeply nested columns:
 
@@ -35,7 +35,7 @@ an oversight.
   [`page_index()`](https://pedrobtz.github.io/qio/reference/page_index.md)
   reports per-page bounds and locations. Neither is written, because the
   writer options that control them belong to the writer configuration
-  deferred below.
+  that is not yet supported (below).
 
 - Reading back a declared sort order:
 
@@ -57,9 +57,9 @@ an oversight.
 - Writer tuning:
 
   Dictionary encoding, per-column encodings, page sizes, checksums, and
-  index generation are carquet options that qio does not surface. The
-  reusable writer configuration that would carry them is deferred to
-  0.2.0 rather than guessed at now.
+  index generation are carquet options that qio does not surface. A
+  reusable writer configuration that would carry them is not yet
+  supported, rather than guessed at now.
 
 - Geospatial and variant types:
 
@@ -77,8 +77,8 @@ an oversight.
   column chunks needs HTTP range requests, and carquet accepts input
   only as a path, a `FILE*`, or a buffer – there is no way to supply
   read and seek callbacks, so there is no seam for range requests to
-  reach it. That needs a custom IO interface in carquet itself and is
-  deferred to 0.2.0.
+  reach it. That needs a custom IO interface in carquet itself, and is
+  not yet supported.
 
 ## Boundaries that are not carquet's
 

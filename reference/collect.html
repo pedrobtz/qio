@@ -9,7 +9,7 @@ their physical file order, even if their selector is not sorted."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">qio</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -185,9 +185,10 @@ and says why. <code><a href="walk_batches.html">walk_batches()</a></code> reads 
 <p>A <code>DECIMAL</code> column is read as <code>double</code> with its scale applied, so its values
 may be inexact. The unscaled integer survives the conversion only while it
 is within <code>[-2^53, 2^53]</code>, which every <code>DECIMAL(p, s)</code> with <code>p &lt;= 15</code>
-satisfies; the result is then the <code>double</code> nearest the decimal. A read that selects any decimal column signals one
-message, of class <code>qio_message_decimal_double</code> (inheriting from <code>message</code>
-and <code>condition</code>), however many columns, row groups or batches it covers.
+satisfies; the result is then the <code>double</code> nearest the decimal. A read that
+selects any decimal column signals one message, of class
+<code>qio_message_decimal_double</code> (inheriting from <code>message</code> and <code>condition</code>),
+however many columns, row groups or batches it covers.
 Its <code>columns</code> field is a data frame with one row per selected decimal
 column: <code>path</code> (the complete column path), <code>physical_type</code>, and integer
 <code>precision</code> and <code>scale</code>. A caller that has checked those columns can
@@ -199,6 +200,22 @@ silence exactly this message:</p>
 <span>  <span class="op">}</span></span>
 <span><span class="op">)</span></span></code></pre><p></p></div>
     </div>
+    <div class="section level2">
+    <h2 id="conditions">Conditions<a class="anchor" aria-label="anchor" href="#conditions"></a></h2>
+
+
+<p>Selection and nested-read errors have classes, each inheriting from
+<code>qio_error</code>, <code>error</code> and <code>condition</code>, so a caller can tell them apart
+without matching the wording:</p><ul><li><p><code>qio_error_unknown_column</code>: a path in <code>columns</code> names no column or group.</p></li>
+<li><p><code>qio_error_ambiguous_column</code>: a path names more than one leaf or group.</p></li>
+<li><p><code>qio_error_nested_unsupported</code>: a path names a leaf or group whose shape
+qio does not read, such as a list of structs.</p></li>
+<li><p><code>qio_error_nested_path</code>: a path inside a <code>LIST</code> or <code>MAP</code>, which must be
+selected whole, or a group that holds no columns.</p></li>
+<li><p><code>qio_error_stale_null_mask</code>: raised by <code><a href="is_null_struct.html">is_null_struct()</a></code> when a struct's
+null mask no longer matches its rows.</p></li>
+<li><p><code>qio_error_internal</code>: a consistency check failed; please report it.</p></li>
+</ul></div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
     <div class="dont-index"><p><code><a href="open_parquet.html">open_parquet()</a></code> for the handle and for <code>mmap</code> and <code>threads</code>,

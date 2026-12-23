@@ -11,7 +11,7 @@ so an absent function reads as a decision rather than an oversight."></head><bod
 
     <a class="navbar-brand me-2" href="../index.html">qio</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -46,7 +46,7 @@ so an absent function reads as a decision rather than an oversight.</p>
 
 
     <div class="section level2">
-    <h2 id="not-exposed-in-">Not exposed in 0.1.0<a class="anchor" aria-label="anchor" href="#not-exposed-in-"></a></h2>
+    <h2 id="not-exposed">Not exposed<a class="anchor" aria-label="anchor" href="#not-exposed"></a></h2>
 
 
 
@@ -69,8 +69,8 @@ own statistics.</p></dd>
 <dd><p>Both can be <em>read</em>:
 <code><a href="bloom_filter_may_contain.html">bloom_filter_may_contain()</a></code> tests membership and <code><a href="page_index.html">page_index()</a></code> reports
 per-page bounds and locations. Neither is written, because the writer
-options that control them belong to the writer configuration deferred
-below.</p></dd>
+options that control them belong to the writer configuration that is
+not yet supported (below).</p></dd>
 
 <dt>Reading back a declared sort order</dt>
 <dd><p><code><a href="write_parquet.html">write_parquet()</a></code> can record one
@@ -88,8 +88,8 @@ there; the API returns "not implemented".</p></dd>
 <dt>Writer tuning</dt>
 <dd><p>Dictionary encoding, per-column encodings, page sizes,
 checksums, and index generation are carquet options that qio does not
-surface. The reusable writer configuration that would carry them is
-deferred to 0.2.0 rather than guessed at now.</p></dd>
+surface. A reusable writer configuration that would carry them is not
+yet supported, rather than guessed at now.</p></dd>
 
 <dt>Geospatial and variant types</dt>
 <dd><p>Read as their physical storage, without
@@ -104,8 +104,8 @@ row groups saves decoding but not transfer. Reading only the footer and
 the chosen column chunks needs HTTP range requests, and carquet accepts
 input only as a path, a <code>FILE*</code>, or a buffer – there is no way to
 supply read and seek callbacks, so there is no seam for range requests
-to reach it. That needs a custom IO interface in carquet itself and is
-deferred to 0.2.0.</p></dd>
+to reach it. That needs a custom IO interface in carquet itself, and is
+not yet supported.</p></dd>
 
 
 </dl></div>

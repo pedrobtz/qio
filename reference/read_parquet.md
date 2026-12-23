@@ -107,9 +107,11 @@ buffered reads if mapping fails) so columns decode in parallel; the
 mapping is released before the function returns.
 
 `columns` and `row_groups` read part of a file and are passed straight
-to [`collect()`](https://pedrobtz.github.io/qio/reference/collect.md).
-Selecting columns is the single largest speedup available on a wide
-file, because a column that is not selected is never decompressed. Use
+to [`collect()`](https://pedrobtz.github.io/qio/reference/collect.md),
+whose "Conditions" section lists the classes of the errors a selection
+can raise, such as `qio_error_unknown_column`. Selecting columns is the
+single largest speedup available on a wide file, because a column that
+is not selected is never decompressed. Use
 [`open_parquet()`](https://pedrobtz.github.io/qio/reference/open_parquet.md)
 with [`collect()`](https://pedrobtz.github.io/qio/reference/collect.md)
 for the rest: `batch_size`, `mmap`, `threads`, and `verify_checksums`.

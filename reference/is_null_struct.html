@@ -13,7 +13,7 @@ returns that."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">qio</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -66,9 +66,16 @@ for a Parquet struct, or any data frame.</p></dd>
     <p>A logical vector with one value per row of <code>x</code>: <code>TRUE</code> where the
 struct is null. A required struct, or any data frame qio did not make, is
 never null, so the result is all <code>FALSE</code>.</p>
-<p>Row subsetting (<code>x[i, ]</code>, and subsetting the data frame holding <code>x</code>)
-keeps the mask in step. Combining rows with <code><a href="https://rdrr.io/r/base/cbind.html" class="external-link">rbind()</a></code> does not, and
-<code>is_null_struct()</code> then refuses rather than guess.</p>
+<p>Row subsetting and row assignment (<code>x[i, ]</code>, <code>x[i, ] &lt;- value</code>, and the
+same on the data frame holding <code>x</code>) keep the mask in step, and so do
+vctrs, dplyr and tibble when they reorder, filter, join or combine rows
+(<code><a href="https://dplyr.tidyverse.org/reference/arrange.html" class="external-link">dplyr::arrange()</a></code>, <code><a href="https://dplyr.tidyverse.org/reference/bind_rows.html" class="external-link">dplyr::bind_rows()</a></code>, <code><a href="https://vctrs.r-lib.org/reference/vec_bind.html" class="external-link">vctrs::vec_rbind()</a></code>); a row
+a join adds for an unmatched key is null. Assigning whole rows takes
+the mask of the rows assigned, and a plain data frame's rows are not
+null; editing fields (<code>x$a &lt;- value</code>, <code>x[i, "a"] &lt;- value</code>) leaves the
+mask as it was. Base <code><a href="https://rdrr.io/r/base/cbind.html" class="external-link">rbind()</a></code> does not carry the mask, and
+<code>is_null_struct()</code> then refuses, with an error of class
+<code>qio_error_stale_null_mask</code>, rather than guess.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

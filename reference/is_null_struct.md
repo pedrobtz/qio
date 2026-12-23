@@ -26,10 +26,18 @@ A logical vector with one value per row of `x`: `TRUE` where the struct
 is null. A required struct, or any data frame qio did not make, is never
 null, so the result is all `FALSE`.
 
-Row subsetting (`x[i, ]`, and subsetting the data frame holding `x`)
-keeps the mask in step. Combining rows with
-[`rbind()`](https://rdrr.io/r/base/cbind.html) does not, and
-`is_null_struct()` then refuses rather than guess.
+Row subsetting and row assignment (`x[i, ]`, `x[i, ] <- value`, and the
+same on the data frame holding `x`) keep the mask in step, and so do
+vctrs, dplyr and tibble when they reorder, filter, join or combine rows
+([`dplyr::arrange()`](https://dplyr.tidyverse.org/reference/arrange.html),
+[`dplyr::bind_rows()`](https://dplyr.tidyverse.org/reference/bind_rows.html),
+[`vctrs::vec_rbind()`](https://vctrs.r-lib.org/reference/vec_bind.html));
+a row a join adds for an unmatched key is null. Assigning whole rows
+takes the mask of the rows assigned, and a plain data frame's rows are
+not null; editing fields (`x$a <- value`, `x[i, "a"] <- value`) leaves
+the mask as it was. Base [`rbind()`](https://rdrr.io/r/base/cbind.html)
+does not carry the mask, and `is_null_struct()` then refuses, with an
+error of class `qio_error_stale_null_mask`, rather than guess.
 
 ## See also
 

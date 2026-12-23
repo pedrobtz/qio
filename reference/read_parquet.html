@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">qio</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -127,8 +127,10 @@ has checked. See the "Decimal columns" section of <code><a href="collect.html">c
 buffered reads if mapping fails) so columns decode in parallel; the mapping
 is released before the function returns.</p>
 <p><code>columns</code> and <code>row_groups</code> read part of a file and are passed straight to
-<code><a href="collect.html">collect()</a></code>. Selecting columns is the single largest speedup available on a
-wide file, because a column that is not selected is never decompressed.
+<code><a href="collect.html">collect()</a></code>, whose "Conditions" section lists the classes of the errors a
+selection can raise, such as <code>qio_error_unknown_column</code>. Selecting columns
+is the single largest speedup available on a wide file, because a column
+that is not selected is never decompressed.
 Use <code><a href="open_parquet.html">open_parquet()</a></code> with <code><a href="collect.html">collect()</a></code> for the rest: <code>batch_size</code>, <code>mmap</code>,
 <code>threads</code>, and <code>verify_checksums</code>.</p>
     </div>

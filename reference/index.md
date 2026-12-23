@@ -55,6 +55,6 @@
 
 - [`qio`](https://pedrobtz.github.io/qio/reference/qio-package.md)
   [`qio-package`](https://pedrobtz.github.io/qio/reference/qio-package.md)
-  : qio: Read and Write 'Apache Parquet' Files
+  : qio: Read and Write Apache Parquet Files
 - [`qio-limitations`](https://pedrobtz.github.io/qio/reference/qio-limitations.md)
   : What qio does not do

@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">qio</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.2.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -34,15 +34,42 @@
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="development version" id="qio-development-version">qio (development version)<a class="anchor" aria-label="anchor" href="#qio-development-version"></a></h2>
-<ul><li>
-<code><a href="../reference/read_parquet.html">read_parquet()</a></code> and <code><a href="../reference/collect.html">collect()</a></code> read nested columns (<a href="https://github.com/pedrobtz/qio/issues/73" class="external-link">#73</a>). A struct is a data-frame column, a <code>LIST</code> a list-column of vectors and a <code>MAP</code> a list-column of key/value data frames, keeping a null struct, a null list, an empty list and a null element apart; the new <code><a href="../reference/is_null_struct.html">is_null_struct()</a></code> returns an optional struct’s null rows. <code>columns</code> takes group paths (<code>"add"</code>) as well as leaf paths (<code>"add.path"</code>, which returns <code>add</code> with only that field). Lists of structs and other shapes with a repetition level above 1 are left out with one message of class <code>qio_message_nested_skipped</code>, and are an error when named in <code>columns</code>. <code><a href="../reference/walk_batches.html">walk_batches()</a></code> still reads flat columns only. <code><a href="../reference/read_plan.html">read_plan()</a></code> has a new <code>shape</code> column.</li>
+<h2 class="pkg-version" data-toc-text="0.2.0" id="qio-020">qio 0.2.0<a class="anchor" aria-label="anchor" href="#qio-020"></a></h2>
+<div class="section level3">
+<h3 id="breaking-changes-0-2-0">Breaking changes<a class="anchor" aria-label="anchor" href="#breaking-changes-0-2-0"></a></h3>
+<p>Nested reading (below) changes what some existing calls return (<a href="https://github.com/pedrobtz/qio/issues/87" class="external-link">#87</a>):</p>
+<ul><li>Files whose nested columns used to be dropped with a message now return them, so their results gain columns.</li>
 <li>
-<strong>Compatibility:</strong> files whose nested columns used to be dropped with a message now return them, so their results gain columns.</li>
-<li>Columns that share a path, as Arrow writes two columns of one name, each get their own conversion; the second used to get the first one’s, turning an <code>INT32</code> into a <code>Date</code> (<a href="https://github.com/pedrobtz/qio/issues/44" class="external-link">#44</a>).</li>
-<li>A data page with no values, which Arrow writes between two pages of a repeated column, no longer stops a read (vendored carquet fix).</li>
-<li>The message <code><a href="../reference/read_parquet.html">read_parquet()</a></code>, <code><a href="../reference/collect.html">collect()</a></code> and <code><a href="../reference/walk_batches.html">walk_batches()</a></code> emit when they read <code>DECIMAL</code> columns as <code>double</code> is now a condition of class <code>qio_message_decimal_double</code> (a <code>message</code>). It names the columns with their precision and scale, and its <code>columns</code> field is a data frame of <code>path</code>, <code>physical_type</code>, <code>precision</code> and <code>scale</code>, so a caller can muffle it with <code><a href="https://rdrr.io/r/base/conditions.html" class="external-link">withCallingHandlers()</a></code> for the columns it has checked (<a href="https://github.com/pedrobtz/qio/issues/74" class="external-link">#74</a>).</li>
+<code>columns = "s.a"</code>, a leaf inside a struct, used to give a message and no column; it now returns a column named <code>s</code> holding only that field.</li>
+<li>Naming in <code>columns</code> a nested leaf or group that qio cannot read, such as a list of structs, used to give a message; it is now an error of class <code>qio_error_nested_unsupported</code>.</li>
+<li>The message for skipped nested columns has new text and the class <code>qio_message_nested_skipped</code>, so code matching the old text no longer matches it.</li>
+<li>
+<code><a href="../reference/read_plan.html">read_plan()</a></code> has a new <code>shape</code> column before <code>collectible</code>, so code that indexes the plan by position shifts.</li>
+<li>
+<code><a href="../reference/schema.html">schema()</a></code> carries the file’s group structure as a <code>qio_nodes</code> attribute, so <code><a href="https://rdrr.io/r/base/identical.html" class="external-link">identical()</a></code> against a stored schema data frame fails.</li>
 </ul></div>
+<div class="section level3">
+<h3 id="new-features-0-2-0">New features<a class="anchor" aria-label="anchor" href="#new-features-0-2-0"></a></h3>
+<ul><li>
+<code><a href="../reference/read_parquet.html">read_parquet()</a></code> and <code><a href="../reference/collect.html">collect()</a></code> read nested columns (<a href="https://github.com/pedrobtz/qio/issues/73" class="external-link">#73</a>). A struct is a data-frame column, a <code>LIST</code> a list-column of vectors and a <code>MAP</code> a list-column of key/value data frames, keeping a null struct, a null list, an empty list and a null element apart. <code>columns</code> takes group paths (<code>"add"</code>) as well as leaf paths (<code>"add.path"</code>, which returns <code>add</code> with only that field). Lists of structs and other shapes with a repetition level above 1 are left out with one message, and legacy lists and maps, bare repeated fields and <code>VARIANT</code> groups are refused the same way, never flattened. <code><a href="../reference/walk_batches.html">walk_batches()</a></code> still reads flat columns only. <code><a href="../reference/read_plan.html">read_plan()</a></code> reports each leaf’s <code>shape</code>.</li>
+<li>The new <code><a href="../reference/is_null_struct.html">is_null_struct()</a></code> returns an optional struct’s null rows. The mask follows the rows through base <code>[</code>, row assignment and vctrs, so <code><a href="https://dplyr.tidyverse.org/reference/arrange.html" class="external-link">dplyr::arrange()</a></code>, <code><a href="https://dplyr.tidyverse.org/reference/filter.html" class="external-link">dplyr::filter()</a></code>, <code><a href="https://dplyr.tidyverse.org/reference/bind_rows.html" class="external-link">dplyr::bind_rows()</a></code>, joins, <code><a href="https://vctrs.r-lib.org/reference/vec_slice.html" class="external-link">vctrs::vec_slice()</a></code> and tibble <code>[</code> keep it right (<a href="https://github.com/pedrobtz/qio/issues/83" class="external-link">#83</a>).</li>
+<li>Selection and nested-read errors have condition classes inheriting from <code>qio_error</code>: <code>qio_error_unknown_column</code>, <code>qio_error_ambiguous_column</code>, <code>qio_error_nested_unsupported</code>, <code>qio_error_nested_path</code>, <code>qio_error_stale_null_mask</code> and <code>qio_error_internal</code>; see <code><a href="../reference/collect.html">?collect</a></code> (<a href="https://github.com/pedrobtz/qio/issues/99" class="external-link">#99</a>).</li>
+<li>The message <code><a href="../reference/read_parquet.html">read_parquet()</a></code>, <code><a href="../reference/collect.html">collect()</a></code> and <code><a href="../reference/walk_batches.html">walk_batches()</a></code> emit when they read <code>DECIMAL</code> columns as <code>double</code> is now a condition of class <code>qio_message_decimal_double</code>. It names the columns with their precision and scale, and its <code>columns</code> field is a data frame of <code>path</code>, <code>physical_type</code>, <code>precision</code> and <code>scale</code>, so a caller can muffle it with <code><a href="https://rdrr.io/r/base/conditions.html" class="external-link">withCallingHandlers()</a></code> for the columns it has checked (<a href="https://github.com/pedrobtz/qio/issues/74" class="external-link">#74</a>).</li>
+</ul></div>
+<div class="section level3">
+<h3 id="bug-fixes-0-2-0">Bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-0-2-0"></a></h3>
+<ul><li>
+<code>INT64</code> columns encoded as <code>DELTA_BINARY_PACKED</code> read correctly whatever the bit width of their deltas. A width from 33 to 63 other than 40, 48 or 56 returned wrong values or failed with an “encodings … not supported” error; such widths are common in unsorted timestamps written by Spark and DuckDB (<a href="https://github.com/pedrobtz/qio/issues/84" class="external-link">#84</a>, vendored carquet fix).</li>
+<li>Columns that share a path, as Arrow writes two columns of one name, each get their own conversion; the second used to get the first one’s, turning an <code>INT32</code> into a <code>Date</code> (<a href="https://github.com/pedrobtz/qio/issues/44" class="external-link">#44</a>).</li>
+<li>A definition or repetition level above its column’s maximum is an error even when it fits the level’s bit width; such a corrupt file used to read as valid data whenever the maximum was one less than a power of two (<a href="https://github.com/pedrobtz/qio/issues/88" class="external-link">#88</a>, vendored carquet fix).</li>
+<li>A data page with no values, which Arrow writes between two pages of a repeated column, no longer stops a read (vendored carquet fix).</li>
+<li>Reading a nullable string column with compressed pages no longer does undefined pointer arithmetic that clang’s UBSan reports (<a href="https://github.com/pedrobtz/qio/issues/91" class="external-link">#91</a>, vendored carquet fix).</li>
+</ul></div>
+<div class="section level3">
+<h3 id="other-changes-0-2-0">Other changes<a class="anchor" aria-label="anchor" href="#other-changes-0-2-0"></a></h3>
+<ul><li>The decimal message and the documentation no longer promise exact decimals, or other features, for a named release (<a href="https://github.com/pedrobtz/qio/issues/86" class="external-link">#86</a>).</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.1.2" id="qio-012">qio 0.1.2<a class="anchor" aria-label="anchor" href="#qio-012"></a></h2><p class="text-muted">CRAN release: 2026-11-14</p>
 <div class="section level3">
