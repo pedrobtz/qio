@@ -231,7 +231,11 @@ agent, each with its reason:
    `struct`, `list`, `map`, or `NA`). `schema()` attaches the schema tree to a
    nested file's data frame as the attribute `qio_nodes`, which
    `read_plan()` needs; a schema data frame without it keeps nested leaves
-   not collectible.
+   not collectible. The tree is used only while the schema's rows are its
+   leaves in file order (same paths and names, and column index when
+   present); a reordered or subset schema keeps the attribute through
+   `[.data.frame` but is read as having no tree, because the tree places
+   leaves by position (#90).
 8. **Assembly is in R, decoding in C.** `qio_parquet_read_leaf()` returns one
    leaf's present values with its definition and repetition levels, decoded
    by the flat scatter; R assembles rows from repetition-level-0 boundaries.

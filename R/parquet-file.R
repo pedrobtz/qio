@@ -127,8 +127,9 @@ close_parquet <- function(x) {
 #'
 #'   For a nested file the data frame also carries the file's group structure
 #'   in an attribute, which [read_plan()] uses to place each leaf in its
-#'   struct, `LIST` or `MAP`; a schema data frame without it reads its nested
-#'   leaves as not collectible.
+#'   struct, `LIST` or `MAP`. A schema data frame without it, or one whose
+#'   rows were reordered or subset, reads its nested leaves as not
+#'   collectible.
 #'
 #' @seealso [read_plan()] for the R type each column will produce,
 #'   [column_chunks()] for how each is stored, and [parquet_type_mapping()] for

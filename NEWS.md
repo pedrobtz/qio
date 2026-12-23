@@ -32,6 +32,10 @@
   `vctrs::vec_slice()`, tibble `[`), and row assignment (`x[i, ] <- value`);
   it used to stay in place and give the wrong rows. Base `rbind()` of a
   struct holding a struct is now refused when it runs (#83).
+* `read_plan()` of a nested schema whose rows were reordered or subset no
+  longer gives leaves the shapes of other rows, or errors; it reads them as a
+  schema without its group structure, with nested leaves not collectible
+  (#90).
 
 # qio 0.1.2
 

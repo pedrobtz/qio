@@ -329,6 +329,31 @@ test_that("walk_batches() stays flat and says so", {
   )
 })
 
+test_that("read_plan() places leaves only for the schema in file order (#90)", {
+  file <- open_parquet(ext("nested_shapes.parquet"))
+  withr::defer(close_parquet(file))
+  sch <- schema(file)
+  plan <- read_plan(sch)
+  flat <- plan$path %in% c("id", "tail")
+  no_tree <- function(rows) {
+    p <- read_plan(sch[rows, ])
+    expect_identical(p$path, sch$path[rows])
+    expect_identical(p$shape, ifelse(flat[rows], "flat", NA_character_))
+    expect_identical(p$collectible, flat[rows])
+    expect_match(p$note[!flat[rows]], "no group structure to place it")
+  }
+
+  # A reordered schema gets no shapes from the tree rather than wrong ones.
+  no_tree(rev(seq_len(nrow(sch))))
+  # A subset is a schema without its tree, not an error.
+  no_tree(c(1L, 12:14))
+  # Two leaves of one struct swapped.
+  no_tree(c(1L, 3L, 2L, 4:nrow(sch)))
+  # In file order the tree still places every leaf.
+  expect_identical(read_plan(sch[seq_len(nrow(sch)), ]), plan)
+  expect_true(all(plan$collectible))
+})
+
 # --- Null structs ---------------------------------------------------------------
 
 test_that("is_null_struct() follows row subsetting and refuses a stale mask", {
