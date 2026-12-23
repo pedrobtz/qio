@@ -742,3 +742,55 @@ test_that("a schema tree that misses a column is an error (#89)", {
     "the schema tree does not describe every column"
   )
 })
+
+# --- read_plan() (#108) -----------------------------------------------------------
+
+test_that("read_plan() gives every leaf's shape, and says when it cannot (#108)", {
+  file <- open_parquet(ext("nested_shapes.parquet"))
+  withr::defer(close_parquet(file))
+  plan <- read_plan(file)
+  expect_identical(
+    plan$shape,
+    c(
+      "flat",
+      rep("struct", 5L),
+      "list",
+      "list",
+      rep("map", 4L),
+      rep("list", 4L),
+      "flat"
+    )
+  )
+  expect_true(all(plan$collectible))
+  expect_true(all(is.na(plan$note)))
+
+  # A schema data frame without its tree cannot place the nested leaves.
+  bare <- schema(file)
+  attr(bare, "qio_nodes") <- NULL
+  plan <- read_plan(bare)
+  expect_identical(plan$shape, c("flat", rep(NA, 15L), "flat"))
+  expect_identical(plan$collectible, c(TRUE, rep(FALSE, 15L), TRUE))
+  expect_identical(
+    unique(plan$note[2:16]),
+    paste0(
+      "nested or repeated column is skipped; the schema has no group ",
+      "structure to place it"
+    )
+  )
+})
+
+test_that("`tz` applies to a timestamp inside a list (#108)", {
+  # ts holds UTC-adjusted instants: `tz` changes only how they print.
+  result <- read_parquet(
+    ext("nested_shapes.parquet"),
+    columns = "ts",
+    tz = "America/New_York"
+  )
+  expected <- lapply(expected_nested_shapes()$ts, function(x) {
+    if (!is.null(x)) {
+      attr(x, "tzone") <- "America/New_York"
+    }
+    x
+  })
+  expect_identical(result$ts, expected)
+})
