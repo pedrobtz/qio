@@ -6,6 +6,16 @@
 # The contract (shapes, null semantics, projection, what is refused) is
 # .agents/TYPES.md, "Nested values".
 
+# Signal an error of class c(`class`, "qio_error", "error", "condition"), so a
+# caller can tell a bad selection from an unsupported shape without matching
+# wording. The classes are listed in .agents/TYPES.md, "Nested values".
+qio_abort <- function(..., class) {
+  stop(structure(
+    class = c(class, "qio_error", "error", "condition"),
+    list(message = paste0(...), call = NULL)
+  ))
+}
+
 qio_schema_nodes <- function(x) {
   .Call(C_qio_parquet_schema_nodes, x)
 }
@@ -234,13 +244,13 @@ qio_select <- function(plan, columns, layout, nested = TRUE) {
     }
     unknown <- setdiff(columns, known)
     if (length(unknown)) {
-      stop(
+      qio_abort(
         "Unknown Parquet column",
         if (length(unknown) == 1L) "" else "s",
         ": ",
         paste0("`", unknown, "`", collapse = ", "),
         ".",
-        call. = FALSE
+        class = "qio_error_unknown_column"
       )
     }
     wanted <- integer(0)
@@ -298,16 +308,21 @@ qio_resolve_selector <- function(plan, layout, selector) {
   }
   matches <- length(leaf_match) + length(group_match)
   if (matches == 0L) {
-    stop("Unknown Parquet column: `", selector, "`.", call. = FALSE)
+    qio_abort(
+      "Unknown Parquet column: `",
+      selector,
+      "`.",
+      class = "qio_error_unknown_column"
+    )
   }
   # A flat column literally named "a.b" and a nested leaf or group b under a
   # both render as the path "a.b". Refuse to guess which one was meant.
   if (matches > 1L) {
-    stop(
+    qio_abort(
       "Ambiguous Parquet column: `",
       selector,
       "`. More than one leaf or group has that path.",
-      call. = FALSE
+      class = "qio_error_ambiguous_column"
     )
   }
   if (is.null(layout)) {
@@ -328,7 +343,12 @@ qio_resolve_selector <- function(plan, layout, selector) {
     logical(1)
   ))
   if (!length(under)) {
-    stop("Parquet group `", selector, "` holds no columns.", call. = FALSE)
+    qio_abort(
+      "Parquet group `",
+      selector,
+      "` holds no columns.",
+      class = "qio_error_nested_path"
+    )
   }
   # Selecting a group inside a LIST or MAP, or at or inside an unsupported
   # shape, is an error; selecting an ancestor of one is not.
@@ -362,7 +382,7 @@ qio_check_selectable <- function(plan, layout, leaf, selector) {
 }
 
 qio_stop_inside_container <- function(layout, container, selector) {
-  stop(
+  qio_abort(
     "Parquet column `",
     selector,
     "` is part of the ",
@@ -371,12 +391,12 @@ qio_stop_inside_container <- function(layout, container, selector) {
     "`; select `",
     layout$path[[container]],
     "` whole.",
-    call. = FALSE
+    class = "qio_error_nested_path"
   )
 }
 
 qio_stop_unsupported <- function(info, leaf, selector) {
-  stop(
+  qio_abort(
     "Parquet column `",
     selector,
     "` cannot be read: `",
@@ -384,7 +404,7 @@ qio_stop_unsupported <- function(info, leaf, selector) {
     "` is a ",
     info$reason[[leaf]],
     ", which qio does not read.",
-    call. = FALSE
+    class = "qio_error_nested_unsupported"
   )
 }
 
@@ -510,8 +530,8 @@ qio_read_nested_item <- function(
     raw$starts <- if (is.null(raw$rep)) NULL else which(raw$rep == 0L)
     n <- if (is.null(raw$starts)) raw$entries else length(raw$starts)
     if (n != rows) {
-      stop(
-        "qio: column '",
+      qio_abort(
+        "qio: internal error: column '",
         plan$path[[leaf]],
         "' has ",
         n,
@@ -519,7 +539,7 @@ qio_read_nested_item <- function(
         "row groups have ",
         rows,
         ".",
-        call. = FALSE
+        class = "qio_error_internal"
       )
     }
     present <- if (is.null(raw$def)) {
@@ -528,15 +548,15 @@ qio_read_nested_item <- function(
       sum(raw$def == raw$max_def)
     }
     if (present != length(raw$values)) {
-      stop(
-        "qio: column '",
+      qio_abort(
+        "qio: internal error: column '",
         plan$path[[leaf]],
         "' decoded ",
         length(raw$values),
         " values for ",
         present,
         " present entries.",
-        call. = FALSE
+        class = "qio_error_internal"
       )
     }
     raw
@@ -682,9 +702,9 @@ qio_build_container <- function(node, shape, data, layout, rows) {
     is.null(first) ||
       (shape == "map" && is.null(data[[as.character(members[[2L]])]]))
   ) {
-    stop(
+    qio_abort(
       "qio: internal error: a LIST or MAP was read without its leaves.",
-      call. = FALSE
+      class = "qio_error_internal"
     )
   }
   def <- if (is.null(first$def)) rep(0L, first$entries) else first$def
@@ -695,9 +715,10 @@ qio_build_container <- function(node, shape, data, layout, rows) {
 
   part <- function(leaf) {
     if (!is.null(leaf$rep) && length(leaf$rep) != length(first$rep)) {
-      stop(
-        "qio: the key and value of a MAP disagree on their entries.",
-        call. = FALSE
+      qio_abort(
+        "qio: internal error: the key and value of a MAP disagree on their ",
+        "entries.",
+        class = "qio_error_internal"
       )
     }
     values <- qio_expand(
@@ -756,10 +777,10 @@ is_null_struct <- function(x) {
     return(rep(FALSE, nrow(x)))
   }
   if (!is.logical(mask) || length(mask) != nrow(x)) {
-    stop(
+    qio_abort(
       "The null mask of this struct column no longer matches its rows; ",
       "it was probably combined with rbind() after reading.",
-      call. = FALSE
+      class = "qio_error_stale_null_mask"
     )
   }
   mask

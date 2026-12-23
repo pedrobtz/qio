@@ -23,6 +23,10 @@
   precision and scale, and its `columns` field is a data frame of `path`,
   `physical_type`, `precision` and `scale`, so a caller can muffle it with
   `withCallingHandlers()` for the columns it has checked (#74).
+* Selection and nested-read errors have condition classes inheriting from
+  `qio_error`: `qio_error_unknown_column`, `qio_error_ambiguous_column`,
+  `qio_error_nested_unsupported`, `qio_error_nested_path`,
+  `qio_error_stale_null_mask` and `qio_error_internal`; see `?collect` (#99).
 
 # qio 0.1.2
 

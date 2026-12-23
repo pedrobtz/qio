@@ -236,6 +236,18 @@ agent, each with its reason:
    by the flat scatter; R assembles rows from repetition-level-0 boundaries.
    Reason: Rule 2, and no new native allocation pattern beyond one vector per
    leaf. Revisit with a benchmark if large checkpoints make it slow.
+9. **Selection and nested-read errors are classed** (#99), each
+   `c("<class>", "qio_error", "error", "condition")`, raised by the internal
+   `qio_abort()` with no new dependency: `qio_error_unknown_column` (a path
+   naming no leaf or group), `qio_error_ambiguous_column` (a path naming more
+   than one), `qio_error_nested_unsupported` (a path at or inside a shape qio
+   does not read), `qio_error_nested_path` (a path inside a `LIST` or `MAP`,
+   or a group holding no columns), `qio_error_stale_null_mask` (a struct's
+   null mask no longer matching its rows) and `qio_error_internal` (a
+   consistency check). Argument checks such as `is_null_struct(1:3)` stay
+   plain errors like the rest of the package's. Reason: a caller must be able
+   to tell a bad selection from an unsupported shape, and tests assert the
+   class, with the wording in one snapshot per class.
 
 ## Conversion contracts
 

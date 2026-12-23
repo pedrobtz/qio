@@ -32,7 +32,8 @@
 #' is released before the function returns.
 #'
 #' `columns` and `row_groups` read part of a file and are passed straight to
-#' [collect()]. Selecting columns is the single largest speedup available on a
+#' [collect()], whose "Conditions" section lists the classes of the errors a
+#' selection can raise, such as `qio_error_unknown_column`. Selecting columns is the single largest speedup available on a
 #' wide file, because a column that is not selected is never decompressed.
 #' Use [open_parquet()] with [collect()] for the rest: `batch_size`, `mmap`,
 #' `threads`, and `verify_checksums`.

@@ -171,7 +171,7 @@ test_that("nested columns qio cannot read are skipped with one message", {
 
   expect_error(
     collect(file, columns = "int_array.list.element"),
-    "select `int_array` whole"
+    class = "qio_error_nested_path"
   )
   expect_identical(
     collect(file, columns = "int_array")$int_array,
@@ -301,7 +301,15 @@ test_that("columns that share a path each get their own conversion", {
   batches <- list()
   walk_batches(file, function(batch, index) batches[[index]] <<- batch)
   expect_identical(batches[[1]], result)
-  expect_error(collect(file, columns = "x"), "Ambiguous Parquet column")
+  expect_error(
+    collect(file, columns = "x"),
+    class = "qio_error_ambiguous_column"
+  )
+  expect_snapshot(
+    collect(file, columns = "x"),
+    error = TRUE,
+    cnd_class = TRUE
+  )
 })
 
 test_that("all three read APIs agree on the colliding file", {

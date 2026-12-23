@@ -291,6 +291,21 @@ metadata.qio_parquet_file <- function(x, ...) {
 #' )
 #' ```
 #'
+#' @section Conditions:
+#' Selection and nested-read errors have classes, each inheriting from
+#' `qio_error`, `error` and `condition`, so a caller can tell them apart
+#' without matching the wording:
+#'
+#' * `qio_error_unknown_column`: a path in `columns` names no column or group.
+#' * `qio_error_ambiguous_column`: a path names more than one leaf or group.
+#' * `qio_error_nested_unsupported`: a path names a leaf or group whose shape
+#'   qio does not read, such as a list of structs.
+#' * `qio_error_nested_path`: a path inside a `LIST` or `MAP`, which must be
+#'   selected whole, or a group that holds no columns.
+#' * `qio_error_stale_null_mask`: raised by [is_null_struct()] when a struct's
+#'   null mask no longer matches its rows.
+#' * `qio_error_internal`: a consistency check failed; please report it.
+#'
 #' @param x A `qio_parquet_file` object.
 #' @param ... Reserved for future use.
 #' @param columns Character vector of complete column paths, or `NULL` for all

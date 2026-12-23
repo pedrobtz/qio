@@ -331,14 +331,20 @@ test_that("qio_select() rejects unknown and ambiguous paths", {
     stringsAsFactors = FALSE
   )
 
-  expect_error(qio_select(plan, "nope", NULL), "Unknown Parquet column: `nope`")
+  expect_error(
+    qio_select(plan, "nope", NULL),
+    class = "qio_error_unknown_column"
+  )
   expect_error(
     qio_select(plan, c("nope", "nah"), NULL),
-    "Unknown Parquet columns: `nope`, `nah`"
+    class = "qio_error_unknown_column"
   )
   # A flat column named "a.b" and a nested leaf b under group a render the same
   # path; qio refuses to guess which was meant.
-  expect_error(qio_select(plan, "a.b", NULL), "Ambiguous Parquet column")
+  expect_error(
+    qio_select(plan, "a.b", NULL),
+    class = "qio_error_ambiguous_column"
+  )
 })
 
 test_that("qio_native_columns() passes NULL when every column is selected", {

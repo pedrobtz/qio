@@ -204,19 +204,54 @@ test_that("a path inside a LIST or MAP is refused with the path to use", {
 
   expect_error(
     collect(file, columns = "m.key_value.key"),
-    "part of the LIST or MAP `m`; select `m` whole"
+    class = "qio_error_nested_path"
   )
   expect_error(
     collect(file, columns = "l.list.element"),
-    "select `l` whole"
+    class = "qio_error_nested_path"
   )
   expect_error(
     collect(file, columns = "sm.pv.key_value"),
-    "select `sm.pv` whole"
+    class = "qio_error_nested_path"
   )
   expect_error(
     collect(file, columns = c("nope", "s.z")),
-    "Unknown Parquet columns: `nope`, `s.z`"
+    class = "qio_error_unknown_column"
+  )
+  expect_snapshot(
+    collect(file, columns = "sm.pv.key_value"),
+    error = TRUE,
+    cnd_class = TRUE
+  )
+  expect_snapshot(
+    collect(file, columns = c("nope", "s.z")),
+    error = TRUE,
+    cnd_class = TRUE
+  )
+})
+
+test_that("a group that holds no columns is refused as a nested path", {
+  # No writer produces an empty group, so the tree is built by hand.
+  nodes <- data.frame(
+    element = 1:2,
+    name = c("id", "g"),
+    parent = 0L,
+    repetition_type = "OPTIONAL",
+    logical_type = NA_character_,
+    leaf = c(1L, NA),
+    stringsAsFactors = FALSE
+  )
+  plan <- data.frame(
+    path = "id",
+    nested = FALSE,
+    collectible = TRUE,
+    note = NA_character_,
+    stringsAsFactors = FALSE
+  )
+  layout <- qio_nested_layout(nodes)
+  expect_error(
+    qio_select(plan, "g", layout),
+    class = "qio_error_nested_path"
   )
 })
 
@@ -260,12 +295,23 @@ test_that("unsupported shapes are skipped with one classed message", {
 test_that("selecting an unsupported shape is an error naming it", {
   file <- open_parquet(ext("nested_unsupported.parquet"))
   withr::defer(close_parquet(file))
-  expect_error(collect(file, columns = "ls"), "`ls` is a list of structs")
+  expect_error(
+    collect(file, columns = "ls"),
+    class = "qio_error_nested_unsupported"
+  )
   expect_error(
     collect(file, columns = "ls.list.element.a"),
-    "`ls` is a list of structs"
+    class = "qio_error_nested_unsupported"
   )
-  expect_error(collect(file, columns = "ll"), "`ll` is a nested list")
+  expect_error(
+    collect(file, columns = "ll"),
+    class = "qio_error_nested_unsupported"
+  )
+  expect_snapshot(
+    collect(file, columns = "ls.list.element.a"),
+    error = TRUE,
+    cnd_class = TRUE
+  )
 })
 
 test_that("walk_batches() stays flat and says so", {
@@ -309,7 +355,26 @@ test_that("is_null_struct() follows row subsetting and refuses a stale mask", {
   expect_identical(is_null_struct(mtcars[1:2, ]), c(FALSE, FALSE))
   expect_error(is_null_struct(1:3), "must be a data frame")
   combined <- rbind(result[1:2, ], result[3:4, ])
-  expect_error(is_null_struct(combined$s), "no longer matches its rows")
+  expect_error(is_null_struct(combined$s), class = "qio_error_stale_null_mask")
+  expect_snapshot(is_null_struct(combined$s), error = TRUE, cnd_class = TRUE)
+})
+
+# --- Internal consistency -------------------------------------------------------
+
+test_that("a LIST assembled without its leaf is an internal error", {
+  file <- open_parquet(ext("nested_shapes.parquet"))
+  withr::defer(close_parquet(file))
+  layout <- qio_plan_layout(schema(file))
+  l <- match("l", layout$path)
+  expect_error(
+    qio_build_container(l, "list", list(), layout, 8L),
+    class = "qio_error_internal"
+  )
+  expect_snapshot(
+    qio_build_container(l, "list", list(), layout, 8L),
+    error = TRUE,
+    cnd_class = TRUE
+  )
 })
 
 # --- Failure part way ---------------------------------------------------------

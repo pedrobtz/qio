@@ -250,7 +250,10 @@ test_that("active reads reject reentrant operations", {
 test_that("selectors and options are validated", {
   file <- local_parquet_file()
 
-  expect_error(collect(file, columns = "missing"), "Unknown Parquet column")
+  expect_error(
+    collect(file, columns = "missing"),
+    class = "qio_error_unknown_column"
+  )
   expect_error(collect(file, columns = c("id", "id")), "duplicates")
   expect_error(collect(file, row_groups = 5), "out of range")
   expect_error(collect(file, row_groups = c(1, 1)), "duplicates")

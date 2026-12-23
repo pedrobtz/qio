@@ -13,3 +13,11 @@
     Message
       Skipping 12 nested Parquet columns: walk_batches() reads flat columns only; use collect().
 
+# columns that share a path each get their own conversion
+
+    Code
+      collect(file, columns = "x")
+    Condition <qio_error_ambiguous_column>
+      Error:
+      ! Ambiguous Parquet column: `x`. More than one leaf or group has that path.
+

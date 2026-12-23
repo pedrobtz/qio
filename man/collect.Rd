@@ -147,6 +147,24 @@ silence exactly this message:
 }\if{html}{\out{</div>}}
 }
 
+\section{Conditions}{
+
+Selection and nested-read errors have classes, each inheriting from
+\code{qio_error}, \code{error} and \code{condition}, so a caller can tell them apart
+without matching the wording:
+\itemize{
+\item \code{qio_error_unknown_column}: a path in \code{columns} names no column or group.
+\item \code{qio_error_ambiguous_column}: a path names more than one leaf or group.
+\item \code{qio_error_nested_unsupported}: a path names a leaf or group whose shape
+qio does not read, such as a list of structs.
+\item \code{qio_error_nested_path}: a path inside a \code{LIST} or \code{MAP}, which must be
+selected whole, or a group that holds no columns.
+\item \code{qio_error_stale_null_mask}: raised by \code{\link[=is_null_struct]{is_null_struct()}} when a struct's
+null mask no longer matches its rows.
+\item \code{qio_error_internal}: a consistency check failed; please report it.
+}
+}
+
 \examples{
 path <- tempfile(fileext = ".parquet")
 write_parquet(mtcars, path)
