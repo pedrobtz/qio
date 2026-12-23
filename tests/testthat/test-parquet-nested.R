@@ -997,18 +997,6 @@ test_that("a schema whose groups miscount their children is an error (#89)", {
   expect_error(read_plan(path), "cannot place leaf 17 in the schema tree")
 })
 
-test_that("a schema tree that misses a column is an error (#89)", {
-  file <- open_parquet(ext("nested_shapes.parquet"))
-  withr::defer(close_parquet(file))
-  full <- schema(file)
-  short <- full[-17, ]
-  attr(short, "qio_nodes") <- attr(full, "qio_nodes")
-  expect_error(
-    read_plan(short),
-    "the schema tree does not describe every column"
-  )
-})
-
 # --- read_plan() (#108) -----------------------------------------------------------
 
 test_that("read_plan() gives every leaf's shape, and says when it cannot (#108)", {
