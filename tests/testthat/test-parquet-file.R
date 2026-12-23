@@ -1067,4 +1067,8 @@ test_that("the decimal condition names five columns, then a count (#96)", {
   expect_identical(five$columns$path, paste0("d", 1:5))
   expect_identical(six$columns$path, paste0("d", 1:6))
   expect_identical(six$columns$scale, 1:6)
+  # No release is promised in the text (#86).
+  expect_match(conditionMessage(six), "Exact decimals are not yet supported.")
+  expect_no_match(conditionMessage(six), "0.2.0", fixed = TRUE)
+  expect_snapshot(message(six))
 })

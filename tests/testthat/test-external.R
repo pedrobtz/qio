@@ -737,7 +737,7 @@ test_that("a text column of invalid UTF-8 fails with column, row, and offset", {
   )
 })
 
-# --- Decimal (read as double in v0.1.0) ------------------------------------
+# --- Decimal (read as double) ----------------------------------------------
 
 test_that("decimal columns read as double with the scale applied", {
   path <- ext("decimal_types.parquet")

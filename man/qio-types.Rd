@@ -50,7 +50,7 @@ writable.\tabular{lllll}{
    \code{FIXED_LEN_BYTE_ARRAY} \tab \code{UUID} \tab \code{character} \tab Canonical hyphenated form from exactly 16 bytes. \tab no \cr
    \code{FIXED_LEN_BYTE_ARRAY} \tab \code{FLOAT16} \tab \code{double} \tab Exact: every half-precision value is representable as a double. \tab no \cr
    \code{FIXED_LEN_BYTE_ARRAY} \tab \code{DECIMAL(p, s)} \tab \code{double} \tab As \code{BYTE_ARRAY} \code{DECIMAL}. \tab no \cr
-   \code{FIXED_LEN_BYTE_ARRAY} \tab none, \code{INTERVAL}, other \tab \code{list} of \code{raw} \tab Fixed-width raw vectors, each validated against the declared length. \code{INTERVAL} has no R class in 0.1.0. \tab no \cr
+   \code{FIXED_LEN_BYTE_ARRAY} \tab none, \code{INTERVAL}, other \tab \code{list} of \code{raw} \tab Fixed-width raw vectors, each validated against the declared length. \code{INTERVAL} has no R class yet. \tab no \cr
    any \tab \code{NULL} \tab \code{logical} \tab All \code{NA}, whatever the physical type: the annotation means the column carries no values. The row count is preserved. \tab no \cr
    group \tab struct \tab \code{data.frame} column \tab One column per field; an optional struct's null rows are reported by \code{\link[=is_null_struct]{is_null_struct()}}. \tab no \cr
    group \tab \code{LIST} \tab \code{list} of vectors \tab \code{NULL} for a null list, a zero-length vector for an empty one, \code{NA} for a null element. Elements of plain types only. \tab no \cr
@@ -80,7 +80,7 @@ therefore reads as \code{NA} in either mode.}
 \item{\code{DECIMAL}}{Read as \code{double} with the declared scale applied, which is
 exact only while the unscaled integer stays within \verb{[-2^53, 2^53]}. Larger
 precisions lose low-order digits. One message per read. Exact fixed-point
-reads are planned for 0.2.0.}
+reads are not yet supported.}
 \item{Sub-second timestamps far from the epoch}{\code{POSIXct} is a \code{double} of
 seconds, so the further a timestamp is from 1970 the less sub-second
 precision survives. A \code{NANOS} column shows this first.}

@@ -36,6 +36,8 @@
   longer gives leaves the shapes of other rows, or errors; it reads them as a
   schema without its group structure, with nested leaves not collectible
   (#90).
+* The decimal message and the documentation no longer promise exact decimals,
+  or other features, for a named release; they say "not yet supported" (#86).
 
 # qio 0.1.2
 

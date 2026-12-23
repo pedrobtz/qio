@@ -56,8 +56,8 @@ qio supports Snappy, Zstandard, Gzip, LZ4 Raw, and uncompressed output. Snappy
 is the default. `BYTE_ARRAY` columns are dictionary-encoded, which carquet
 abandons for PLAIN by itself once a chunk's dictionary outgrows its page limit;
 there is no user-facing control over encoding, and the numeric types are left
-PLAIN. Choosing encodings per column belongs with the writer configuration
-deferred to v0.2.0.
+PLAIN. Choosing encodings per column belongs with the writer configuration,
+which is not yet scheduled.
 
 Standard R CMD check runs on macOS, Windows, and Linux. Native workflows cover
 sanitizers, Valgrind, LTO, gctorture, and rchk.
@@ -90,7 +90,7 @@ deliberate, and is recorded here so it is not rediscovered as a defect:
 
 0.1.0 is the scope below. Patch releases on the 0.1.x line carry fixes and
 small, self-contained additions that a sibling package is waiting on; anything
-that needs a new design decision stays with v0.2.0.
+that needs a new design decision waits for a minor release.
 
 - **0.1.1** (CRAN 2026-09-29): removes the undefined behavior CRAN's
   sanitizer checks reported. No API change.
@@ -126,7 +126,7 @@ that needs a new design decision stays with v0.2.0.
 - [ ] Upstream local carquet patches and re-vendor from a new pin. This is best
   effort: if upstream has not merged them before release validation, v0.1.0
   ships on the current pin with the patches documented and the re-vendor moves
-  to v0.2.0.
+  to a later release.
 - [x] Exercise Windows mmap with at least two threads in CI.
 - [x] Make qualifying `walk_batches(threads = 1)` calls single-threaded; the
   vendored batch pipeline currently forces two workers.
@@ -164,11 +164,11 @@ that needs a new design decision stays with v0.2.0.
   converters were affected: local `TIMESTAMP`, `UUID`, `FLOAT16` and binary
   `DECIMAL`. See
   [`read-performance.md`](read-performance.md#what-the-generated-benchmarks-could-not-see).
-- [ ] **v0.2.0.** Switch encoding at the page boundary instead of re-reading a
+- [ ] **Later.** Switch encoding at the page boundary instead of re-reading a
   chunk that falls back from dictionary to PLAIN. Worth ~10% on files Apache
   Arrow writes, which emit a dictionary page even for all-distinct columns.
   Needs carquet to report the boundary rather than failing the read.
-- [ ] **v0.2.0.** Benchmark the writer against arrow and nanoparquet. Every
+- [ ] **Later.** Benchmark the writer against arrow and nanoparquet. Every
   comparison so far has been reads; the writer has never been measured against
   another implementation at all.
 - [x] Use statistics for a measured no-null fast path. **Measured and
@@ -184,15 +184,15 @@ that needs a new design decision stays with v0.2.0.
   what closes read performance for v0.1.0: on three public files qio is 0.81x,
   1.11x and 1.00x against the best alternative, and on generated shapes it is
   1.00x to 1.12x with one workload at 0.62x.
-- [ ] **v0.2.0.** Split a row group across threads. qio schedules one task per
+- [ ] **Later.** Split a row group across threads. qio schedules one task per
   *(row group x column)*, so a file with one row group and four columns gets
   four tasks whatever the core count: 1.91x from eight cores, plateauing at
   four. Ranked as headroom rather than a deficit -- the file that exposed it is
   1.11x against arrow, not the 1.78x first recorded from the flawed benchmark.
   See [`read-performance.md`](read-performance.md).
 
-**Read performance is closed for v0.1.0.** The remaining entries above are
-v0.2.0 and none of them is a parity gap. Do not reopen this section on
+**Read performance is closed for v0.1.0.** The remaining entries above are for a
+later release and none of them is a parity gap. Do not reopen this section on
 generated numbers alone; every defect that mattered was found by pointing
 `bench/real-file.R` at a file this repository did not choose.
 
@@ -201,8 +201,8 @@ generated numbers alone; every defect that mattered was found by pointing
 - [x] Write bounded chunks, check interrupts, and abort partial files safely
   through `R_UnwindProtect`.
 - [x] Surface richer carquet write errors when available.
-- [ ] Add the reusable writer configuration described below. **Deferred to
-  v0.2.0**, with the other open writer API decisions.
+- [ ] Add the reusable writer configuration described below. **Deferred to a
+  later release**, with the other open writer API decisions.
 - [x] Establish reproducible write benchmarks before optimizing.
 
 ### 5. API and release
@@ -330,8 +330,9 @@ For v0.1.0:
   only, which would forfeit the private-reader parallelism; and synthesizing a
   `FILE*` with `fopencookie`/`funopen` has no Windows equivalent.
 
-  So v0.2.0's version of this is a custom IO interface added to carquet on the
-  fork and offered upstream, not an R-side change. Do not re-derive this.
+  So the route, when this is scheduled, is a custom IO interface added to
+  carquet on the fork and offered upstream, not an R-side change. Do not
+  re-derive this.
 - There is no predicate language, exact filtering, or predicate pushdown.
   Explicit column and row-group selection remains supported. A future design
   must define construction, nulls, unsupported operations, and fallback when
@@ -340,40 +341,41 @@ For v0.1.0:
   level 1, as specified in [`TYPES.md`](TYPES.md#nested-values); deeper
   shapes are skipped with a message.
 
-- The reusable writer configuration object is v0.2.0. `write_parquet()` keeps
-  `compression`, and `parquet_schema()` keeps types; nothing else in v0.1.0
-  needs tuning. Deferring leaves its open questions -- constructor and argument
-  names, row-group targets in rows or bytes, fields, defaults, and dictionary
-  controls -- unanswered rather than guessed.
-- Writes of types with no unambiguous R representation are v0.2.0: fixed
-  binary, `UUID`, `FLOAT16`, `ENUM`, `BSON`, and decimal. Reads carry the
-  interop value, because a user must read whatever another tool wrote but
-  rarely must write these types; `write_parquet()` already rejects them with a
-  clear error. Deferring also leaves open, rather than guessing, where a fixed
-  width comes from, how `FLOAT16` rounds, whether `ENUM` comes from a factor,
-  and what `parquet_schema()` calls these types. Variable-length binary left
-  this list in 0.1.2 (#22): a list of raw vectors writes as `BYTE_ARRAY`, with
-  `NULL` as a missing value, and `parquet_schema()` calls it `"BINARY"`.
-- Exact fixed-point decimal is v0.2.0. In v0.1.0 a `DECIMAL` column reads as
+- The reusable writer configuration object is not yet scheduled.
+  `write_parquet()` keeps `compression`, and `parquet_schema()` keeps types;
+  nothing else in v0.1.0 needed tuning. Deferring leaves its open questions --
+  constructor and argument names, row-group targets in rows or bytes, fields,
+  defaults, and dictionary controls -- unanswered rather than guessed.
+- Writes of types with no unambiguous R representation are not yet scheduled:
+  fixed binary, `UUID`, `FLOAT16`, `ENUM`, `BSON`, and decimal. Reads carry the
+  interop value, because a user must read whatever another tool wrote but rarely
+  must write these types; `write_parquet()` already rejects them with a clear
+  error. Deferring also leaves open, rather than guessing, where a fixed width
+  comes from, how `FLOAT16` rounds, whether `ENUM` comes from a factor, and what
+  `parquet_schema()` calls these types. Variable-length binary left this list in
+  0.1.2 (#22): a list of raw vectors writes as `BYTE_ARRAY`, with `NULL` as a
+  missing value, and `parquet_schema()` calls it `"BINARY"`.
+- Exact fixed-point decimal is not yet scheduled. A `DECIMAL` column reads as
   `double` with its scale applied, so a price stored as unscaled `1230` with
   scale 2 reads as `12.30`, and one message per read says the values may be
   inexact. Since #74 that message is a `qio_message_decimal_double` condition
   whose `columns` field names each decimal column with its precision and scale. Returning the unscaled integer or the raw bytes, as v0.0.x did, is
   worse than an approximate number: it is silently the wrong quantity.
-- Writing a non-UTC `TIMESTAMP` is v0.2.0, along with the operation-level
-  message that a zone is being discarded. `POSIXct` writes as a UTC-adjusted
-  `TIMESTAMP`, which is the correct default and loses nothing; choosing a wall
-  clock on write is the same class of decision as the other deferred writes.
+- Writing a non-UTC `TIMESTAMP` is not yet scheduled, along with the
+  operation-level message that a zone is being discarded. `POSIXct` writes as a
+  UTC-adjusted `TIMESTAMP`, which is the correct default and loses nothing;
+  choosing a wall clock on write is the same class of decision as the other
+  deferred writes.
 - `INTERVAL` ships as exact bytes, not as a class. It is a fixed 12-byte
   binary leaf, so the v0.1.0 binary mapping already returns it losslessly. A
   dedicated interval class needs print, format, subset, comparison, and `NA`
-  semantics with no runtime dependency; that design is v0.2.0.
-- Extension types are v0.2.0, except the geospatial facts 0.1.2 exposes.
-  `GEOMETRY` and `GEOGRAPHY` are single `BYTE_ARRAY` leaves, so their WKB bytes
-  fall out of the binary mapping on read. Since 0.1.2 qio also writes them,
-  with `crs` and `algorithm`, records each chunk's GeospatialStatistics, and
-  reads those back with `geospatial_statistics()` (#22, for zugeo). qio still
-  stores WKB without parsing it and leaves the GeoParquet `geo` key, CRS
+  semantics with no runtime dependency; that design is not yet scheduled.
+- Extension types are not yet scheduled, except the geospatial facts 0.1.2
+  exposes. `GEOMETRY` and `GEOGRAPHY` are single `BYTE_ARRAY` leaves, so their
+  WKB bytes fall out of the binary mapping on read. Since 0.1.2 qio also writes
+  them, with `crs` and `algorithm`, records each chunk's GeospatialStatistics,
+  and reads those back with `geospatial_statistics()` (#22, for zugeo). qio
+  still stores WKB without parsing it and leaves the GeoParquet `geo` key, CRS
   resolution and geometry interpretation to zugeo (#21). `VARIANT` is a group
   and is skipped with the other nested columns.
 

@@ -768,9 +768,9 @@ qio_column_kinds <- function(plan, columns) {
   kind
 }
 
-# One message per read when decimal columns are present. qio 0.1.x reads them
-# as double with the scale applied; exact fixed-point character is v0.2.0, so
-# the values may be inexact and the user is told once. The message is a
+# One message per read when decimal columns are present. qio reads them as
+# double with the scale applied; exact fixed-point reads are not yet
+# supported, so the values may be inexact and the user is told once. The message is a
 # `qio_message_decimal_double` condition whose `columns` data frame lists the
 # selected decimal leaves, so a caller that has vetted them can muffle exactly
 # those. `schema` and `plan` have one row per leaf, in the same order, and
@@ -813,7 +813,7 @@ qio_message_decimal <- function(schema, plan, columns) {
     if (n == 1L) "" else "s",
     " as double; values may be inexact: ",
     listed,
-    ". Exact decimals are deferred to qio 0.2.0.\n"
+    ". Exact decimals are not yet supported.\n"
   )
   message(structure(
     class = c("qio_message_decimal_double", "message", "condition"),

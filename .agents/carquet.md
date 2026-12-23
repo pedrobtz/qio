@@ -214,7 +214,7 @@ reader and re-reads the whole chunk on a fresh one. A column reader has no
 rewind, and preserve mode may have consumed pages before failing. That re-read
 costs about 10% on files Apache Arrow writes, because Arrow emits a dictionary
 page even for all-distinct columns and then falls back to `PLAIN` mid-chunk.
-Switching at the page boundary instead is v0.2.0 work and needs carquet to
+Switching at the page boundary instead is later work and needs carquet to
 report the boundary rather than failing the read.
 
 **Two hazards worth knowing before touching this.**

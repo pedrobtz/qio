@@ -113,7 +113,7 @@ Double-backed 64-bit integer objects currently infer `DOUBLE`.
 | UTC `TIMESTAMP` | `POSIXct` | Instant displayed in `tz` |
 | non-UTC `TIMESTAMP` | `POSIXct` | Wall clock interpreted in `tz` |
 | `TIME` | numeric or `hms` | Seconds since midnight, selected by `time` |
-| `INTERVAL` | list-column of 12-byte raw vectors | Exact bytes in v0.1.0; a dedicated class is v0.2.0 |
+| `INTERVAL` | list-column of 12-byte raw vectors | Exact bytes; a dedicated class is not yet supported |
 
 Ordinary numeric input continues to infer `DOUBLE`. `FLOAT`, `FLOAT16`, and
 `INT64` writes require an explicit schema.
@@ -134,17 +134,17 @@ define rounding. New `INT96` output will not be added.
 | unannotated `BYTE_ARRAY`, `BSON` | list-column of raw vectors |
 | `FIXED_LEN_BYTE_ARRAY` | list-column of fixed-length raw vectors |
 | `UUID` | canonical character UUID |
-| `DECIMAL` | `double` in v0.1.0; exact fixed-point character in v0.2.0 |
+| `DECIMAL` | `double`; exact fixed-point character is not yet supported |
 
 Ordinary character input continues to infer `STRING`. Writes of fixed
-binary, `UUID`, `FLOAT16`, `ENUM`, `BSON`, and decimal are deferred to v0.2.0
+binary, `UUID`, `FLOAT16`, `ENUM`, `BSON`, and decimal are not yet supported
 (binary arrived in 0.1.2, as a list of raw vectors);
 `write_parquet()` rejects those R inputs with a clear error today. When they
 land they will require explicit schemas, since none of these is identified
 unambiguously by an ordinary R type.
 
-Extension types are deferred to v0.2.0, and v0.1.0 adds no code for them. What
-falls out of the rules above is the whole of their v0.1.0 behavior:
+Extension types are not yet interpreted, and qio has no code for them. What
+falls out of the rules above is the whole of their behavior:
 
 - `GEOMETRY` and `GEOGRAPHY` are single `BYTE_ARRAY` leaves, so their WKB bytes
   read as raw list-columns. `schema()` continues to report `crs` and the edge
@@ -155,9 +155,9 @@ falls out of the rules above is the whole of their v0.1.0 behavior:
 - `VARIANT` is a group, so it is skipped with the other nested columns.
 - `INTERVAL` is a fixed 12-byte leaf, so it reads as a fixed-length raw vector.
 
-Richer interpretation belongs in v0.2.0 or in downstream packages. Reading
-these as exact bytes now means a later structured mapping changes a column's
-class, which [Compatibility](#compatibility) governs.
+Richer interpretation belongs in a later release or in downstream packages.
+Reading these as exact bytes now means a later structured mapping changes a
+column's class, which [Compatibility](#compatibility) governs.
 
 ### Nested values
 
@@ -394,7 +394,8 @@ Materializing reads will accept `time = c("numeric", "hms")`; the default is
 
 ### Decimal
 
-v0.1.0 reads decimals as `double`; exact fixed-point character is v0.2.0.
+qio reads decimals as `double`; exact fixed-point character is not yet
+supported.
 
 - Read every physical representation (`INT32`, `INT64`, `BYTE_ARRAY`,
   `FIXED_LEN_BYTE_ARRAY`) and apply the declared scale, so unscaled `1230` with
@@ -420,7 +421,7 @@ v0.1.0 reads decimals as `double`; exact fixed-point character is v0.2.0.
 - Returning the unscaled integer, or the raw bytes, is not an option: both are
   silently the wrong quantity rather than an approximation of the right one.
 
-For v0.2.0:
+When exact decimals are supported, which no release yet schedules:
 
 - Return exact fixed-point character, preserving declared trailing zeroes, and
   never route the unscaled integer through `double`.
@@ -462,7 +463,8 @@ message ("deferred to qio 0.2.0"). Since 0.2.0 reads follow
    dedicated interval class.
 
 The roadmap tracks scheduling; this order records type dependencies. Steps 1
-through 5 are v0.1.0; steps 6 and 7 are v0.2.0.
+to 5 shipped in v0.1.0 except exact decimals and decimal writes (step 4), and
+step 6 in 0.2.0; those and step 7 are not yet scheduled.
 
 ## Compatibility
 

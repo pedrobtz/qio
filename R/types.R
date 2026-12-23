@@ -46,7 +46,7 @@
 #' | `FIXED_LEN_BYTE_ARRAY` | `UUID` | `character` | Canonical hyphenated form from exactly 16 bytes. | no |
 #' | `FIXED_LEN_BYTE_ARRAY` | `FLOAT16` | `double` | Exact: every half-precision value is representable as a double. | no |
 #' | `FIXED_LEN_BYTE_ARRAY` | `DECIMAL(p, s)` | `double` | As `BYTE_ARRAY` `DECIMAL`. | no |
-#' | `FIXED_LEN_BYTE_ARRAY` | none, `INTERVAL`, other | `list` of `raw` | Fixed-width raw vectors, each validated against the declared length. `INTERVAL` has no R class in 0.1.0. | no |
+#' | `FIXED_LEN_BYTE_ARRAY` | none, `INTERVAL`, other | `list` of `raw` | Fixed-width raw vectors, each validated against the declared length. `INTERVAL` has no R class yet. | no |
 #' | any | `NULL` | `logical` | All `NA`, whatever the physical type: the annotation means the column carries no values. The row count is preserved. | no |
 #' | group | struct | `data.frame` column | One column per field; an optional struct's null rows are reported by [is_null_struct()]. | no |
 #' | group | `LIST` | `list` of vectors | `NULL` for a null list, a zero-length vector for an empty one, `NA` for a null element. Elements of plain types only. | no |
@@ -73,7 +73,7 @@
 #'   \item{`DECIMAL`}{Read as `double` with the declared scale applied, which is
 #'     exact only while the unscaled integer stays within `[-2^53, 2^53]`. Larger
 #'     precisions lose low-order digits. One message per read. Exact fixed-point
-#'     reads are planned for 0.2.0.}
+#'     reads are not yet supported.}
 #'   \item{Sub-second timestamps far from the epoch}{`POSIXct` is a `double` of
 #'     seconds, so the further a timestamp is from 1970 the less sub-second
 #'     precision survives. A `NANOS` column shows this first.}
