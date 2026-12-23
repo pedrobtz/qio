@@ -6,6 +6,16 @@
 # The contract (shapes, null semantics, projection, what is refused) is
 # .agents/TYPES.md, "Nested values".
 
+# Signal an error of class c(`class`, "qio_error", "error", "condition"), so a
+# caller can tell a bad selection from an unsupported shape without matching
+# wording. The classes are listed in .agents/TYPES.md, "Nested values".
+qio_abort <- function(..., class) {
+  stop(structure(
+    class = c(class, "qio_error", "error", "condition"),
+    list(message = paste0(...), call = NULL)
+  ))
+}
+
 qio_schema_nodes <- function(x) {
   .Call(C_qio_parquet_schema_nodes, x)
 }
@@ -234,13 +244,13 @@ qio_select <- function(plan, columns, layout, nested = TRUE) {
     }
     unknown <- setdiff(columns, known)
     if (length(unknown)) {
-      stop(
+      qio_abort(
         "Unknown Parquet column",
         if (length(unknown) == 1L) "" else "s",
         ": ",
         paste0("`", unknown, "`", collapse = ", "),
         ".",
-        call. = FALSE
+        class = "qio_error_unknown_column"
       )
     }
     wanted <- integer(0)
@@ -298,16 +308,21 @@ qio_resolve_selector <- function(plan, layout, selector) {
   }
   matches <- length(leaf_match) + length(group_match)
   if (matches == 0L) {
-    stop("Unknown Parquet column: `", selector, "`.", call. = FALSE)
+    qio_abort(
+      "Unknown Parquet column: `",
+      selector,
+      "`.",
+      class = "qio_error_unknown_column"
+    )
   }
   # A flat column literally named "a.b" and a nested leaf or group b under a
   # both render as the path "a.b". Refuse to guess which one was meant.
   if (matches > 1L) {
-    stop(
+    qio_abort(
       "Ambiguous Parquet column: `",
       selector,
       "`. More than one leaf or group has that path.",
-      call. = FALSE
+      class = "qio_error_ambiguous_column"
     )
   }
   if (is.null(layout)) {
@@ -328,7 +343,12 @@ qio_resolve_selector <- function(plan, layout, selector) {
     logical(1)
   ))
   if (!length(under)) {
-    stop("Parquet group `", selector, "` holds no columns.", call. = FALSE)
+    qio_abort(
+      "Parquet group `",
+      selector,
+      "` holds no columns.",
+      class = "qio_error_nested_path"
+    )
   }
   # Selecting a group inside a LIST or MAP, or at or inside an unsupported
   # shape, is an error; selecting an ancestor of one is not.
@@ -362,7 +382,7 @@ qio_check_selectable <- function(plan, layout, leaf, selector) {
 }
 
 qio_stop_inside_container <- function(layout, container, selector) {
-  stop(
+  qio_abort(
     "Parquet column `",
     selector,
     "` is part of the ",
@@ -371,12 +391,12 @@ qio_stop_inside_container <- function(layout, container, selector) {
     "`; select `",
     layout$path[[container]],
     "` whole.",
-    call. = FALSE
+    class = "qio_error_nested_path"
   )
 }
 
 qio_stop_unsupported <- function(info, leaf, selector) {
-  stop(
+  qio_abort(
     "Parquet column `",
     selector,
     "` cannot be read: `",
@@ -384,7 +404,7 @@ qio_stop_unsupported <- function(info, leaf, selector) {
     "` is a ",
     info$reason[[leaf]],
     ", which qio does not read.",
-    call. = FALSE
+    class = "qio_error_nested_unsupported"
   )
 }
 
@@ -510,8 +530,8 @@ qio_read_nested_item <- function(
     raw$starts <- if (is.null(raw$rep)) NULL else which(raw$rep == 0L)
     n <- if (is.null(raw$starts)) raw$entries else length(raw$starts)
     if (n != rows) {
-      stop(
-        "qio: column '",
+      qio_abort(
+        "qio: internal error: column '",
         plan$path[[leaf]],
         "' has ",
         n,
@@ -519,7 +539,7 @@ qio_read_nested_item <- function(
         "row groups have ",
         rows,
         ".",
-        call. = FALSE
+        class = "qio_error_internal"
       )
     }
     present <- if (is.null(raw$def)) {
@@ -528,15 +548,15 @@ qio_read_nested_item <- function(
       sum(raw$def == raw$max_def)
     }
     if (present != length(raw$values)) {
-      stop(
-        "qio: column '",
+      qio_abort(
+        "qio: internal error: column '",
         plan$path[[leaf]],
         "' decoded ",
         length(raw$values),
         " values for ",
         present,
         " present entries.",
-        call. = FALSE
+        class = "qio_error_internal"
       )
     }
     raw
@@ -682,9 +702,9 @@ qio_build_container <- function(node, shape, data, layout, rows) {
     is.null(first) ||
       (shape == "map" && is.null(data[[as.character(members[[2L]])]]))
   ) {
-    stop(
+    qio_abort(
       "qio: internal error: a LIST or MAP was read without its leaves.",
-      call. = FALSE
+      class = "qio_error_internal"
     )
   }
   def <- if (is.null(first$def)) rep(0L, first$entries) else first$def
@@ -695,9 +715,10 @@ qio_build_container <- function(node, shape, data, layout, rows) {
 
   part <- function(leaf) {
     if (!is.null(leaf$rep) && length(leaf$rep) != length(first$rep)) {
-      stop(
-        "qio: the key and value of a MAP disagree on their entries.",
-        call. = FALSE
+      qio_abort(
+        "qio: internal error: the key and value of a MAP disagree on their ",
+        "entries.",
+        class = "qio_error_internal"
       )
     }
     values <- qio_expand(
@@ -738,9 +759,16 @@ qio_build_container <- function(node, shape, data, layout, rows) {
 #'   struct is null. A required struct, or any data frame qio did not make, is
 #'   never null, so the result is all `FALSE`.
 #'
-#'   Row subsetting (`x[i, ]`, and subsetting the data frame holding `x`)
-#'   keeps the mask in step. Combining rows with `rbind()` does not, and
-#'   `is_null_struct()` then refuses rather than guess.
+#'   Row subsetting and row assignment (`x[i, ]`, `x[i, ] <- value`, and the
+#'   same on the data frame holding `x`) keep the mask in step, and so do
+#'   vctrs, dplyr and tibble when they reorder, filter, join or combine rows
+#'   (`dplyr::arrange()`, `dplyr::bind_rows()`, `vctrs::vec_rbind()`); a row
+#'   a join adds for an unmatched key is null. Assigning whole rows takes
+#'   the mask of the rows assigned, and a plain data frame's rows are not
+#'   null; editing fields (`x$a <- value`, `x[i, "a"] <- value`) leaves the
+#'   mask as it was. Base `rbind()` does not carry the mask, and
+#'   `is_null_struct()` then refuses, with an error of class
+#'   `qio_error_stale_null_mask`, rather than guess.
 #' @seealso The "Nested columns" section of [collect()].
 #' @export
 #' @examples
@@ -756,10 +784,11 @@ is_null_struct <- function(x) {
     return(rep(FALSE, nrow(x)))
   }
   if (!is.logical(mask) || length(mask) != nrow(x)) {
-    stop(
-      "The null mask of this struct column no longer matches its rows; ",
-      "it was probably combined with rbind() after reading.",
-      call. = FALSE
+    qio_abort(
+      "The null mask of this struct column no longer matches its rows: ",
+      "they were changed by something that does not carry it. Combine rows ",
+      "with vctrs::vec_rbind() or dplyr::bind_rows(), or read the file again.",
+      class = "qio_error_stale_null_mask"
     )
   }
   mask
@@ -797,4 +826,174 @@ is_null_struct <- function(x) {
   attr(out, "null") <- mask
   class(out) <- c("qio_struct", class(out))
   out
+}
+
+# A struct's fields as a plain data frame, without its class or mask.
+qio_struct_fields <- function(x) {
+  attr(x, "null") <- NULL
+  attr(x, "qio_ptype") <- NULL
+  class(x) <- setdiff(class(x), "qio_struct")
+  x
+}
+
+qio_new_struct <- function(fields, null) {
+  attr(fields, "null") <- null
+  class(fields) <- c("qio_struct", setdiff(class(fields), "qio_struct"))
+  fields
+}
+
+# Row assignment. Whole rows from a data frame take its mask (a plain data
+# frame's rows are not null); an edit of some fields, or of cells, leaves the
+# mask as it was, as `$<-` does. An assignment that adds rows the mask cannot
+# describe is refused. Rows are resolved by `[<-.data.frame` itself, on a
+# zero-column frame carrying the mask, so every index form behaves as base R.
+#' @export
+`[<-.qio_struct` <- function(x, i, j, value) {
+  mask <- is_null_struct(x)
+  plain <- qio_struct_fields(x)
+  tracker <- plain[0L]
+  tracker$null <- mask
+  from <- if (is.data.frame(value)) value else NULL
+  if (!is.null(from)) {
+    rows <- is_null_struct(from)
+    value <- qio_struct_fields(from)
+  }
+  # As in `[.qio_struct`, a missing argument cannot be passed on, so each
+  # form is spelled out. x[j] <- value and x[] <- value replace columns.
+  if (nargs() < 4L) {
+    if (missing(i)) plain[] <- value else plain[i] <- value
+  } else {
+    columns <- seq_along(plain)
+    names(columns) <- names(plain)
+    whole <- missing(j) ||
+      tryCatch(
+        setequal(unname(columns[j]), columns),
+        error = function(e) FALSE
+      )
+    if (missing(i) && missing(j)) {
+      plain[,] <- value
+    } else if (missing(i)) {
+      plain[, j] <- value
+    } else if (missing(j)) {
+      plain[i, ] <- value
+    } else {
+      plain[i, j] <- value
+    }
+    if (whole && !is.null(from)) {
+      if (missing(i)) tracker[, "null"] <- rows else tracker[i, "null"] <- rows
+    }
+  }
+  mask <- tracker$null
+  if (length(mask) != nrow(plain) || anyNA(mask)) {
+    qio_abort(
+      "Rows were added to a struct column without saying which are null, ",
+      "as rbind() does to a struct inside a struct. Assign whole rows from a ",
+      "data frame, or combine rows with vctrs::vec_rbind() or ",
+      "dplyr::bind_rows().",
+      class = "qio_error_stale_null_mask"
+    )
+  }
+  qio_new_struct(plain, mask)
+}
+
+# vctrs, and dplyr and tibble through it, slice, reorder and combine rows
+# through a proxy. A struct's proxy is its fields plus its mask as one more
+# column, `.qio_null`, so the mask travels with the rows. vctrs restores a
+# combined data frame column by column against its prototype, and requires
+# the two to have the same columns, so a struct's vctrs prototype carries the
+# same extra column; vec_restore.qio_struct() turns either back into a struct.
+# A row vctrs fills as missing (a join's unmatched key) has no struct and is
+# null; a plain data frame combined with a struct (a required struct) has no
+# null rows. Registered in .onLoad() for when vctrs loads, so vctrs stays a
+# suggestion. See .agents/TYPES.md, "Nested values", decision 10.
+qio_null_column <- ".qio_null"
+
+qio_is_proxy <- function(x) {
+  n <- length(x)
+  n > 0L && names(x)[[n]] == qio_null_column
+}
+
+vec_proxy.qio_struct <- function(x, ...) {
+  if (qio_is_ptype(x)) {
+    # A prototype already carries its mask as a column.
+    return(qio_struct_fields(x))
+  }
+  mask <- is_null_struct(x)
+  fields <- qio_struct_fields(x)
+  attr(fields, "row.names") <- .set_row_names(length(mask))
+  fields[[qio_null_column]] <- mask
+  fields
+}
+
+vec_restore.qio_struct <- function(x, to, ...) {
+  fields <- qio_struct_fields(x)
+  attr(fields, "qio_ptype") <- NULL
+  if (qio_is_proxy(fields) && nrow(fields) == 0L && qio_is_ptype(to)) {
+    # vctrs finalising a prototype, which keeps its mask column.
+    fields[[length(fields)]] <- NULL
+    return(qio_struct_ptype(fields))
+  }
+  if (qio_is_proxy(fields)) {
+    mask <- fields[[length(fields)]]
+    mask[is.na(mask)] <- TRUE
+    fields[[length(fields)]] <- NULL
+    return(qio_new_struct(fields, mask))
+  }
+  # vctrs took the struct's prototype field by field and copied the struct's
+  # attributes back on.
+  if (nrow(fields) != 0L) {
+    qio_abort(
+      "qio: internal error: vctrs restored a struct column from something ",
+      "other than its proxy.",
+      class = "qio_error_internal"
+    )
+  }
+  qio_struct_ptype(fields)
+}
+
+# The vctrs prototype of a struct with fields `fields` (zero rows).
+qio_struct_ptype <- function(fields) {
+  fields[[qio_null_column]] <- logical(0)
+  out <- qio_new_struct(fields, logical(0))
+  attr(out, "qio_ptype") <- TRUE
+  out
+}
+
+qio_is_ptype <- function(x) {
+  isTRUE(attr(x, "qio_ptype", exact = TRUE))
+}
+
+# A struct's fields, or a prototype's, without the mask column.
+qio_struct_plain <- function(x) {
+  fields <- qio_struct_fields(x)
+  if (qio_is_proxy(fields)) {
+    fields[[length(fields)]] <- NULL
+  }
+  fields
+}
+
+vec_ptype2.qio_struct.qio_struct <- function(x, y, ...) {
+  fields <- vctrs::vec_ptype2(qio_struct_plain(x), qio_struct_plain(y), ...)
+  qio_struct_ptype(fields)
+}
+
+vec_ptype2.qio_struct.data.frame <- function(x, y, ...) {
+  fields <- vctrs::vec_ptype2(qio_struct_plain(x), y, ...)
+  qio_struct_ptype(fields)
+}
+
+vec_ptype2.data.frame.qio_struct <- function(x, y, ...) {
+  fields <- vctrs::vec_ptype2(x, qio_struct_plain(y), ...)
+  qio_struct_ptype(fields)
+}
+
+vec_cast.qio_struct.qio_struct <- function(x, to, ...) {
+  fields <- vctrs::vec_cast(qio_struct_plain(x), qio_struct_plain(to), ...)
+  mask <- if (qio_is_ptype(x)) logical(0) else is_null_struct(x)
+  qio_new_struct(fields, mask)
+}
+
+vec_cast.qio_struct.data.frame <- function(x, to, ...) {
+  fields <- vctrs::vec_cast(x, qio_struct_plain(to), ...)
+  qio_new_struct(fields, rep(FALSE, nrow(x)))
 }

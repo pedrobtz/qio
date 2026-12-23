@@ -547,6 +547,27 @@ R package reading the same file.
 | `nested_empty.parquet` | `nested_shapes` with zero rows |
 | `nested_long.parquet` | lists ending one entry before, at, and one after qio's 65,536-entry read chunk |
 | `duplicate_paths.parquet` | two columns named `x` (`DATE`, `INT32`) and three named `y` (`TIMESTAMP`, `DOUBLE`, `STRING`), for #44 |
+| `nested_sibling_groups.parquet` | `s: struct<g: struct<v: int32>, g: struct<v: string>>`, two groups sharing a name inside a struct, with a null at each level (#92); written with `pyarrow` 27.0.0 |
+| `nested_legacy.parquet` | two legacy lists that only Parquet's backward-compatibility rules tell from a `LIST`: a repeated group named `array`, and one named `b_tuple` under `b`, each holding one field (#93). Written as standard `LIST`s with `pyarrow` 27.0.0 (`store_schema=False`), then the repeated group and element renamed in the footer by the generator's Thrift codec; no level changes, so the pages are untouched. `pyarrow` reads both back as lists of structs, as the rules say |
+
+The two files marked `pyarrow` 27.0.0 were added later: the generator was run
+into a scratch directory and only they were copied, so the other files keep
+their 25.0.0 bytes.
+
+### Refused shapes from the Apache corpus (#93)
+
+Copied verbatim from
+[apache/parquet-testing](https://github.com/apache/parquet-testing) at the
+commit pinned above (`1a2a75127be06fc0123f03ebd36c966f7beda27d`), Apache
+License 2.0. qio refuses a shape in each; the tests assert the reason it gives.
+
+| File | Upstream path | Shape and the reason qio gives |
+|---|---|---|
+| `old_list_structure.parquet` | `data/old_list_structure.parquet` | `a (LIST)` over `repeated group array (LIST)` over `repeated int32 array`, parquet-mr's two-level list of lists: "legacy list" |
+| `repeated_no_annotation.parquet` | `data/repeated_no_annotation.parquet` | an unannotated `phoneNumbers` group over `repeated group phone`: "repeated field" |
+| `repeated_primitive_no_list.parquet` | `data/repeated_primitive_no_list.parquet` | top-level `repeated int32` and `repeated binary` leaves, and the same inside a required group: "repeated field" |
+| `map_no_value.parquet` | `data/map_no_value.parquet` | `my_map_no_v (MAP)` whose `key_value` holds a key and no value: "legacy map"; `my_map` and `my_list` beside it read |
+| `shredded_variant-case-001.parquet` | `shredded_variant/case-001.parquet` | a shredded `VARIANT` group (`metadata`, `value`, `typed_value`): "VARIANT" |
 
 ### Delta checkpoints (`delta/`)
 
@@ -567,3 +588,44 @@ lists of strings and nested structs inside.
 The delta-rs files come from `crates/test/tests/data/` of
 [delta-io/delta-rs](https://github.com/delta-io/delta-rs) at commit
 `40439ad6d37a9e99add5bd80796aa6179ebe339f`.
+
+## Decoder fixtures from the 0.2.0 review (#84, #88, #91, #94)
+
+Written by `tools/generate-decode-fixtures.py` with `pyarrow` 27.0.0, under
+the Apache License 2.0; the `rle_level-*` and `empty_page-*` files are then
+patched byte by byte. Each reaches a decoder path in the vendored carquet
+library that no other fixture does, and the generator aborts if a file loses
+the property its test relies on. The expectations in `test-external.R` come
+from the generator's data, never from a qio read. A rerun writes the same
+bytes.
+
+| File | What it holds |
+|---|---|
+| `delta_widths.parquet` | 4,097 rows, `DELTA_BINARY_PACKED`, uncompressed: an `INT64` column with one mini-block at every bit width 1-64 and an `INT32` column with every width 1-32 four times. The generator parses the written delta streams to check the widths |
+| `delta_widths-list.parquet` | the same `INT64` values in a `list<int64>` on a `DATA_PAGE_V2` page, row `r` holding `r %% 6` of them and null when `r %% 6 == 4` |
+| `delta_widths-expected.txt.gz` | both columns' values as decimal text, one row per line, because an `INT64` past 2^53 cannot be restated in R arithmetic |
+| `rle_level-def1.parquet` | 100 rows of an optional `INT32` (`max_def` 1) whose definition-level run value is patched from 1 to 3 |
+| `rle_level-def2.parquet` | an optional struct of two optional `INT32` fields (`max_def` 2), field `a`'s run value patched from 2 to 6 |
+| `rle_level-def3.parquet` | `list<int32>` (`max_def` 3), the definition-level run value patched from 3 to 7 |
+| `rle_level-rep1.parquet` | the same list, the repetition-level run value patched from 0 to 2 |
+| `retained_strings.parquet` | an optional string column, zstd, 64-byte pages: one 4 MiB value, then 300 values of which every third is null |
+| `empty_page-v1.parquet` | `list<int32>`, zstd: a first data page of exactly 65,536 values, then an empty data page (`num_values = 0`) copied from a file pyarrow wrote with its own empty page, then the last 8 values |
+| `empty_page-v2.parquet` | the same with `DATA_PAGE_V2` |
+
+Every `rle_level-*` value fits the level's bit width but exceeds the maximum,
+so a decoder that masks the run value into range reads valid data. The R
+`arrow` package (24.0.0) refuses all four as malformed levels; `pyarrow`
+27.0.0 refuses the three nested ones and reads `rle_level-def1` as present
+values.
+
+`empty_page-*` places the empty page where qio's second read of the leaf
+starts, which is the case `carquet_column_ensure_page_loaded()`'s skip loop
+handles (see the empty-data-page entry in `.agents/VENDORED.md`). An empty
+page at the start of a chunk, or two in a row, would reach it too, but Apache
+Arrow reads either as the end of the chunk and drops the rest, so neither has
+an independent answer.
+
+`retained_strings.parquet` is for the sanitizer legs: under
+`-fsanitize=undefined` the unfixed reader reports a pointer overflow in
+`page_reader.c` on most runs, depending on where the allocator puts the 4 MiB
+decompression buffer.

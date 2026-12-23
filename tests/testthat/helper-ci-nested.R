@@ -58,25 +58,60 @@ canon_qio <- function(column) {
   canon_rows(column)
 }
 
+# The fields a read returns, as paths: a struct's fields one by one, at every
+# depth, and anything else (a flat column, a LIST, a MAP) as one. Duplicate
+# names stay, in schema order, so two fields of one name are compared by
+# position.
+qio_fields <- function(column, path) {
+  if (!is.data.frame(column)) {
+    return(path)
+  }
+  unlist(lapply(seq_along(column), function(j) {
+    qio_fields(column[[j]], paste0(path, ".", names(column)[[j]]))
+  }))
+}
+
+arrow_fields <- function(type, path) {
+  if (!inherits(type, "StructType")) {
+    return(path)
+  }
+  unlist(lapply(type$fields(), function(f) {
+    arrow_fields(f$type, paste0(path, ".", f$name))
+  }))
+}
+
+# Whether the field at `path` holds a leaf qio said it skipped: those are
+# left out of what qio returns by contract, and Arrow converts some of them
+# (a list of lists) in ways this canonical form does not cover.
+holds_skipped <- function(path, skipped) {
+  any(skipped == path | startsWith(skipped, paste0(path, ".")))
+}
+
 # Arrow's values, from the Array itself so that struct validity is its own.
-# `like` is qio's column: a struct keeps only the fields qio returned, since
-# qio leaves out the ones it cannot read.
-canon_arrow <- function(array, like = NULL) {
+# A struct keeps the fields, by position, that hold any leaf qio did not skip.
+canon_arrow <- function(array, path, skipped) {
   type <- array$type
   if (inherits(type, "StructType")) {
     null <- as.vector(arrow::call_function("is_null", array))
-    names <- vapply(type$fields(), function(f) f$name, character(1))
-    keep <- if (is.data.frame(like)) {
-      match(names(like), names)
-    } else {
-      seq_along(names)
-    }
-    fields <- lapply(keep, function(i) {
-      canon_arrow(array$field(i - 1L), like[[names[[i]]]])
+    fields <- type$fields()
+    keep <- which(vapply(
+      fields,
+      function(f) {
+        kept <- arrow_fields(f$type, paste0(path, ".", f$name))
+        !all(vapply(kept, holds_skipped, logical(1), skipped = skipped))
+      },
+      logical(1)
+    ))
+    values <- lapply(keep, function(i) {
+      canon_arrow(
+        array$field(i - 1L),
+        paste0(path, ".", fields[[i]]$name),
+        skipped
+      )
     })
-    names(fields) <- names[keep]
+    names(values) <- vapply(fields[keep], function(f) f$name, character(1))
     return(lapply(seq_len(array$length()), function(i) {
-      if (null[[i]]) NULL else lapply(fields, `[[`, i)
+      if (null[[i]]) NULL else lapply(values, `[[`, i)
     }))
   }
   if (inherits(type, "MapType")) {
@@ -98,20 +133,31 @@ canon_arrow <- function(array, like = NULL) {
   canon_rows(as.vector(array))
 }
 
-# The columns of `result` (qio's read of the file), as Arrow reads them. Columns qio skips are
-# left out: Arrow converts some of them (a list of lists) in ways this
-# canonical form does not cover.
-canon_arrow_table <- function(path, result) {
+# The file as Arrow reads it, less what qio skipped (`skipped`, the leaf
+# paths of the skip message): `fields`, the paths qio_fields() should give
+# for qio's read, and `values`, the canonical columns, in order and by
+# position, so a repeated top-level name is no obstacle.
+canon_arrow_table <- function(path, skipped = character(0)) {
   table <- arrow::read_parquet(path, as_data_frame = FALSE)
-  out <- lapply(names(result), function(name) {
-    chunked <- table[[name]]
-    unlist(
-      lapply(chunked$chunks, canon_arrow, like = result[[name]]),
+  schema <- table$schema$fields
+  fields <- character(0)
+  values <- stats::setNames(list(), character(0))
+  for (i in seq_along(schema)) {
+    name <- schema[[i]]$name
+    kept <- arrow_fields(schema[[i]]$type, name)
+    kept <- kept[!vapply(kept, holds_skipped, logical(1), skipped = skipped)]
+    if (!length(kept)) {
+      next
+    }
+    fields <- c(fields, kept)
+    chunked <- table$column(i - 1L)
+    values[[length(values) + 1L]] <- unlist(
+      lapply(chunked$chunks, canon_arrow, path = name, skipped = skipped),
       recursive = FALSE
     )
-  })
-  names(out) <- names(result)
-  out
+    names(values)[[length(values)]] <- name
+  }
+  list(fields = fields, values = values)
 }
 
 # The fixtures test-ci-nested-oracle.R compares with Arrow.
@@ -129,7 +175,14 @@ nested_oracle_files <- function() {
         "nested_maps.snappy.parquet",
         "nullable.impala.parquet",
         "name_collision.parquet",
-        "duplicate_paths.parquet"
+        "duplicate_paths.parquet",
+        "nested_sibling_groups.parquet",
+        "nested_legacy.parquet",
+        "old_list_structure.parquet",
+        "repeated_no_annotation.parquet",
+        "repeated_primitive_no_list.parquet",
+        "map_no_value.parquet",
+        "shredded_variant-case-001.parquet"
       )
     ),
     file.path("parquet", "delta", list.files(test_path("parquet", "delta")))

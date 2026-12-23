@@ -15,9 +15,16 @@ A logical vector with one value per row of \code{x}: \code{TRUE} where the
 struct is null. A required struct, or any data frame qio did not make, is
 never null, so the result is all \code{FALSE}.
 
-Row subsetting (\code{x[i, ]}, and subsetting the data frame holding \code{x})
-keeps the mask in step. Combining rows with \code{rbind()} does not, and
-\code{is_null_struct()} then refuses rather than guess.
+Row subsetting and row assignment (\code{x[i, ]}, \code{x[i, ] <- value}, and the
+same on the data frame holding \code{x}) keep the mask in step, and so do
+vctrs, dplyr and tibble when they reorder, filter, join or combine rows
+(\code{dplyr::arrange()}, \code{dplyr::bind_rows()}, \code{vctrs::vec_rbind()}); a row
+a join adds for an unmatched key is null. Assigning whole rows takes
+the mask of the rows assigned, and a plain data frame's rows are not
+null; editing fields (\code{x$a <- value}, \code{x[i, "a"] <- value}) leaves the
+mask as it was. Base \code{rbind()} does not carry the mask, and
+\code{is_null_struct()} then refuses, with an error of class
+\code{qio_error_stale_null_mask}, rather than guess.
 }
 \description{
 qio reads a Parquet struct as a data-frame column. A null struct and a

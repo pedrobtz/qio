@@ -605,7 +605,10 @@ test_that("read_parquet() selects columns and row groups", {
 
 test_that("read_parquet() forwards selection errors from collect()", {
   path <- test_path("parquet", "qio-multigroup.parquet")
-  expect_error(read_parquet(path, columns = "nope"), "Unknown Parquet column")
+  expect_error(
+    read_parquet(path, columns = "nope"),
+    class = "qio_error_unknown_column"
+  )
   expect_error(read_parquet(path, row_groups = 999L), "out of range")
 })
 

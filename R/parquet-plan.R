@@ -207,11 +207,11 @@ qio_resolve_logical <- function(schema, options = qio_read_options()) {
     converter[rows[narrow]] <- "int32"
   }
 
-  # DECIMAL reads as double with its scale applied. Exact fixed-point character
-  # is v0.2.0; until then an approximate number beats the alternatives, which
-  # are the unscaled integer or the raw bytes -- both silently the wrong
-  # quantity. This runs before the binary rule so byte-array decimals are not
-  # swallowed by it. TYPES.md, "Decimal".
+  # DECIMAL reads as double with its scale applied. Exact fixed-point reads are
+  # not yet supported; until they are, an approximate number beats the
+  # alternatives, which are the unscaled integer or the raw bytes -- both
+  # silently the wrong quantity. This runs before the binary rule so byte-array
+  # decimals are not swallowed by it. TYPES.md, "Decimal".
   is_decimal <- !is.na(schema$logical_type) & schema$logical_type == "DECIMAL"
   if (any(is_decimal)) {
     scale <- qio_parse_decimal_details(schema$logical_details[is_decimal])$scale
@@ -641,15 +641,25 @@ qio_apply_plan <- function(df, plan, columns = NULL) {
 }
 
 # The schema tree of a schema() data frame, laid out per leaf, or NULL when it
-# has none (a flat file, or a hand-made schema).
+# has none (a flat file, or a hand-made schema). The tree describes the
+# schema's rows only while they are its leaves in file order: `[.data.frame`
+# keeps the attribute on a reordered or subset schema, whose rows the tree
+# would place by position, so such a schema is treated as having no tree
+# (#90). Paths alone can repeat (#44), so names and, when the schema has it,
+# the column index are compared too.
 qio_plan_layout <- function(schema) {
   nodes <- attr(schema, "qio_nodes", exact = TRUE)
   if (is.null(nodes)) {
     return(NULL)
   }
   layout <- qio_nested_layout(nodes)
-  if (nrow(layout$leaves) != nrow(schema)) {
-    stop("qio: the schema tree does not describe every column.", call. = FALSE)
+  leaves <- layout$leaves$element
+  in_order <- identical(layout$path[leaves], as.character(schema$path)) &&
+    identical(layout$names[leaves], as.character(schema$name)) &&
+    (is.null(schema$column) ||
+      identical(as.integer(schema$column), seq_along(leaves)))
+  if (!in_order) {
+    return(NULL)
   }
   layout
 }

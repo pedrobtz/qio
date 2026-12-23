@@ -250,7 +250,10 @@ test_that("active reads reject reentrant operations", {
 test_that("selectors and options are validated", {
   file <- local_parquet_file()
 
-  expect_error(collect(file, columns = "missing"), "Unknown Parquet column")
+  expect_error(
+    collect(file, columns = "missing"),
+    class = "qio_error_unknown_column"
+  )
   expect_error(collect(file, columns = c("id", "id")), "duplicates")
   expect_error(collect(file, row_groups = 5), "out of range")
   expect_error(collect(file, row_groups = c(1, 1)), "duplicates")
@@ -1028,4 +1031,44 @@ test_that("a variable-length DECIMAL is listed in the decimal condition", {
     )
   )
   expect_null(qio_message_decimal(sch, plan, 1L))
+})
+
+test_that("the decimal condition names five columns, then a count (#96)", {
+  decimal_message <- function(n) {
+    sch <- data.frame(
+      column = seq_len(n),
+      name = paste0("d", seq_len(n)),
+      path = paste0("d", seq_len(n)),
+      physical_type = "INT64",
+      logical_type = "DECIMAL",
+      logical_details = paste0("precision=18, scale=", seq_len(n)),
+      repetition = "OPTIONAL",
+      type_length = NA_integer_,
+      max_definition_level = 1L,
+      max_repetition_level = 0L,
+      stringsAsFactors = FALSE
+    )
+    tryCatch(
+      qio_message_decimal(sch, read_plan(sch), NULL),
+      qio_message_decimal_double = identity
+    )
+  }
+  five <- decimal_message(5L)
+  six <- decimal_message(6L)
+  expect_match(conditionMessage(five), "`d5` DECIMAL(18, 5). ", fixed = TRUE)
+  expect_no_match(conditionMessage(five), "more", fixed = TRUE)
+  expect_match(
+    conditionMessage(six),
+    "`d5` DECIMAL(18, 5), and 1 more. ",
+    fixed = TRUE
+  )
+  expect_no_match(conditionMessage(six), "`d6`", fixed = TRUE)
+  # The field lists every column, whatever the text shows.
+  expect_identical(five$columns$path, paste0("d", 1:5))
+  expect_identical(six$columns$path, paste0("d", 1:6))
+  expect_identical(six$columns$scale, 1:6)
+  # No release is promised in the text (#86).
+  expect_match(conditionMessage(six), "Exact decimals are not yet supported.")
+  expect_no_match(conditionMessage(six), "0.2.0", fixed = TRUE)
+  expect_snapshot(message(six))
 })

@@ -32,8 +32,9 @@ or a decimal precision and scale; \code{NA} when there are none.}
 
 For a nested file the data frame also carries the file's group structure
 in an attribute, which \code{\link[=read_plan]{read_plan()}} uses to place each leaf in its
-struct, \code{LIST} or \code{MAP}; a schema data frame without it reads its nested
-leaves as not collectible.
+struct, \code{LIST} or \code{MAP}. A schema data frame without it, or one whose
+rows were reordered or subset, reads its nested leaves as not
+collectible.
 }
 \description{
 Reports every physical leaf column in the file, in file order.

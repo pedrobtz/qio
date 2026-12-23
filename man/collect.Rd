@@ -130,9 +130,10 @@ and says why. \code{\link[=walk_batches]{walk_batches()}} reads flat columns onl
 A \code{DECIMAL} column is read as \code{double} with its scale applied, so its values
 may be inexact. The unscaled integer survives the conversion only while it
 is within \verb{[-2^53, 2^53]}, which every \code{DECIMAL(p, s)} with \code{p <= 15}
-satisfies; the result is then the \code{double} nearest the decimal. A read that selects any decimal column signals one
-message, of class \code{qio_message_decimal_double} (inheriting from \code{message}
-and \code{condition}), however many columns, row groups or batches it covers.
+satisfies; the result is then the \code{double} nearest the decimal. A read that
+selects any decimal column signals one message, of class
+\code{qio_message_decimal_double} (inheriting from \code{message} and \code{condition}),
+however many columns, row groups or batches it covers.
 Its \code{columns} field is a data frame with one row per selected decimal
 column: \code{path} (the complete column path), \code{physical_type}, and integer
 \code{precision} and \code{scale}. A caller that has checked those columns can
@@ -145,6 +146,24 @@ silence exactly this message:
   \}
 )
 }\if{html}{\out{</div>}}
+}
+
+\section{Conditions}{
+
+Selection and nested-read errors have classes, each inheriting from
+\code{qio_error}, \code{error} and \code{condition}, so a caller can tell them apart
+without matching the wording:
+\itemize{
+\item \code{qio_error_unknown_column}: a path in \code{columns} names no column or group.
+\item \code{qio_error_ambiguous_column}: a path names more than one leaf or group.
+\item \code{qio_error_nested_unsupported}: a path names a leaf or group whose shape
+qio does not read, such as a list of structs.
+\item \code{qio_error_nested_path}: a path inside a \code{LIST} or \code{MAP}, which must be
+selected whole, or a group that holds no columns.
+\item \code{qio_error_stale_null_mask}: raised by \code{\link[=is_null_struct]{is_null_struct()}} when a struct's
+null mask no longer matches its rows.
+\item \code{qio_error_internal}: a consistency check failed; please report it.
+}
 }
 
 \examples{

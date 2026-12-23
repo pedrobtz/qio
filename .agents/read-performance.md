@@ -1,6 +1,6 @@
 # Read performance against nanoparquet
 
-Owns the v0.2.0 read-performance work: the target, the measured evidence, the
+Owns the read-performance work: the target, the measured evidence, the
 root causes, and the ordered plan. Benchmark method, reference workloads, and
 the regression threshold stay in [`../bench/README.md`](../bench/README.md);
 this document says what to change and why.
@@ -441,8 +441,8 @@ The one real lever is not making the strings at all: returning a dictionary
 column as a `factor` -- integer codes plus a levels vector -- costs one
 `mkCharLenCE` per distinct value instead of per row. nanoparquet already
 carries the dictionary for this (`facdicts`). That is an API change, not an
-optimization, and belongs with the v0.2.0 result-type decisions rather than
-here. It also does nothing for genuinely distinct text.
+optimization, and belongs with a later release's result-type decisions rather
+than here. It also does nothing for genuinely distinct text.
 
 Explicitly rejected: returning an ALTREP character vector that defers
 materialization. It would win this benchmark by not doing the work, which is

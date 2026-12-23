@@ -9,6 +9,15 @@
 # adds no dependency: qio keeps its own generic for sessions without dplyr.
 .onLoad <- function(libname, pkgname) {
   qio_s3_register("dplyr::collect", "qio_parquet_file")
+  # A struct's null mask follows the rows vctrs, dplyr and tibble move; see
+  # vec_proxy.qio_struct().
+  qio_s3_register("vctrs::vec_proxy", "qio_struct")
+  qio_s3_register("vctrs::vec_restore", "qio_struct")
+  qio_s3_register("vctrs::vec_ptype2", "qio_struct.qio_struct")
+  qio_s3_register("vctrs::vec_ptype2", "qio_struct.data.frame")
+  qio_s3_register("vctrs::vec_ptype2", "data.frame.qio_struct")
+  qio_s3_register("vctrs::vec_cast", "qio_struct.qio_struct")
+  qio_s3_register("vctrs::vec_cast", "qio_struct.data.frame")
 }
 
 # Register an S3 method for a generic that may not exist yet. Vendored from

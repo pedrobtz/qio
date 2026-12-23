@@ -8,7 +8,7 @@ The vendored \code{carquet} library implements more of the Parquet specification
 than qio exposes. This topic records what is deliberately left out and why,
 so an absent function reads as a decision rather than an oversight.
 }
-\section{Not exposed in 0.1.0}{
+\section{Not exposed}{
 
 
 \describe{
@@ -26,8 +26,8 @@ own statistics.}
 \item{Writing bloom filters and page indexes}{Both can be \emph{read}:
 \code{\link[=bloom_filter_may_contain]{bloom_filter_may_contain()}} tests membership and \code{\link[=page_index]{page_index()}} reports
 per-page bounds and locations. Neither is written, because the writer
-options that control them belong to the writer configuration deferred
-below.}
+options that control them belong to the writer configuration that is
+not yet supported (below).}
 \item{Reading back a declared sort order}{\code{\link[=write_parquet]{write_parquet()}} can record one
 with \code{sorted_by}, but carquet exposes no way to read it back, so qio
 cannot report the declaration in a file it did not write.}
@@ -37,8 +37,8 @@ cannot report the declaration in a file it did not write.}
 there; the API returns "not implemented".}
 \item{Writer tuning}{Dictionary encoding, per-column encodings, page sizes,
 checksums, and index generation are carquet options that qio does not
-surface. The reusable writer configuration that would carry them is
-deferred to 0.2.0 rather than guessed at now.}
+surface. A reusable writer configuration that would carry them is not
+yet supported, rather than guessed at now.}
 \item{Geospatial and variant types}{Read as their physical storage, without
 interpretation. \code{GEOMETRY} and \code{GEOGRAPHY} columns are written from
 well-known binary and their geospatial statistics read with
@@ -49,8 +49,8 @@ row groups saves decoding but not transfer. Reading only the footer and
 the chosen column chunks needs HTTP range requests, and carquet accepts
 input only as a path, a \verb{FILE*}, or a buffer -- there is no way to
 supply read and seek callbacks, so there is no seam for range requests
-to reach it. That needs a custom IO interface in carquet itself and is
-deferred to 0.2.0.}
+to reach it. That needs a custom IO interface in carquet itself, and is
+not yet supported.}
 }
 }
 

@@ -1,14 +1,24 @@
 Package: qio
-Title: Read and Write 'Apache Parquet' Files
-Version: 0.1.2.9000
+Title: Read and Write Apache Parquet Files
+Version: 0.2.0
 Authors@R: c(
     person("Pedro", "Baltazar", email = "pedrobtz@gmail.com",
            role = c("aut", "cre", "cph")),
     person("Johan HG", "Natter", role = c("aut", "cph"),
            comment = "carquet source code (MIT license)"),
+    person("Yann", "Collet", role = c("ctb", "cph"),
+           comment = "LZ4 and Zstandard source code (BSD licenses)"),
+    person(given = "Meta Platforms, Inc. and affiliates", role = "cph",
+           comment = "Zstandard source code (BSD 3-clause license)"),
+    person("Tino", "Reichardt", role = c("ctb", "cph"),
+           comment = "Zstandard threading implementation"),
+    person(given = "Google Inc.", role = "cph",
+           comment = "Snappy implementation in carquet (BSD 3-clause license)"),
+    person(given = "carquet contributors", role = c("ctb", "cph"),
+           comment = "Snappy implementation in carquet"),
     person(given = "vctrs authors", role = c("ctb", "cph"),
            comment = "qio_s3_register() helper (MIT license)"))
-Description: Read and write 'Apache Parquet' files. Whole files are read with
+Description: Read and write Apache Parquet files. Whole files are read with
     a single call, and larger ones can be opened to inspect their schema and
     read selected columns, row groups, or batches. Built on the bundled C
     library 'carquet', with no required R package dependencies.
@@ -28,6 +38,8 @@ Suggests:
     dplyr,
     hms,
     testthat (>= 3.0.0),
+    tibble,
+    vctrs,
     withr
 Config/testthat/edition: 3
 Config/Needs/website: knitr, rmarkdown

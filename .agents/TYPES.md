@@ -113,7 +113,7 @@ Double-backed 64-bit integer objects currently infer `DOUBLE`.
 | UTC `TIMESTAMP` | `POSIXct` | Instant displayed in `tz` |
 | non-UTC `TIMESTAMP` | `POSIXct` | Wall clock interpreted in `tz` |
 | `TIME` | numeric or `hms` | Seconds since midnight, selected by `time` |
-| `INTERVAL` | list-column of 12-byte raw vectors | Exact bytes in v0.1.0; a dedicated class is v0.2.0 |
+| `INTERVAL` | list-column of 12-byte raw vectors | Exact bytes; a dedicated class is not yet supported |
 
 Ordinary numeric input continues to infer `DOUBLE`. `FLOAT`, `FLOAT16`, and
 `INT64` writes require an explicit schema.
@@ -134,17 +134,17 @@ define rounding. New `INT96` output will not be added.
 | unannotated `BYTE_ARRAY`, `BSON` | list-column of raw vectors |
 | `FIXED_LEN_BYTE_ARRAY` | list-column of fixed-length raw vectors |
 | `UUID` | canonical character UUID |
-| `DECIMAL` | `double` in v0.1.0; exact fixed-point character in v0.2.0 |
+| `DECIMAL` | `double`; exact fixed-point character is not yet supported |
 
 Ordinary character input continues to infer `STRING`. Writes of fixed
-binary, `UUID`, `FLOAT16`, `ENUM`, `BSON`, and decimal are deferred to v0.2.0
+binary, `UUID`, `FLOAT16`, `ENUM`, `BSON`, and decimal are not yet supported
 (binary arrived in 0.1.2, as a list of raw vectors);
 `write_parquet()` rejects those R inputs with a clear error today. When they
 land they will require explicit schemas, since none of these is identified
 unambiguously by an ordinary R type.
 
-Extension types are deferred to v0.2.0, and v0.1.0 adds no code for them. What
-falls out of the rules above is the whole of their v0.1.0 behavior:
+Extension types are not yet interpreted, and qio has no code for them. What
+falls out of the rules above is the whole of their behavior:
 
 - `GEOMETRY` and `GEOGRAPHY` are single `BYTE_ARRAY` leaves, so their WKB bytes
   read as raw list-columns. `schema()` continues to report `crs` and the edge
@@ -155,9 +155,9 @@ falls out of the rules above is the whole of their v0.1.0 behavior:
 - `VARIANT` is a group, so it is skipped with the other nested columns.
 - `INTERVAL` is a fixed 12-byte leaf, so it reads as a fixed-length raw vector.
 
-Richer interpretation belongs in v0.2.0 or in downstream packages. Reading
-these as exact bytes now means a later structured mapping changes a column's
-class, which [Compatibility](#compatibility) governs.
+Richer interpretation belongs in a later release or in downstream packages.
+Reading these as exact bytes now means a later structured mapping changes a
+column's class, which [Compatibility](#compatibility) governs.
 
 ### Nested values
 
@@ -181,9 +181,10 @@ agent, each with its reason:
    a `c("qio_struct", "data.frame")` column whose logical attribute `null` has
    one value per row; a required struct is a plain data frame.
    `[.qio_struct` re-subsets the mask, so outer `d[i, ]`, `head()`,
-   `subset()` and column selection keep it; `rbind()` does not, so the
-   exported accessor `is_null_struct()` returns all `FALSE` for any other data
-   frame and errors when the mask no longer matches `nrow()`, never guessing.
+   `subset()` and column selection keep it, and decision 10 carries it
+   through row assignment and vctrs; the exported accessor `is_null_struct()`
+   returns all `FALSE` for any other data frame and errors when the mask no
+   longer matches `nrow()`, never guessing.
    At a null row every field is `NA`, every child list and map `NULL`, and a
    child struct an all-`NA` row whose own mask is `TRUE` if it is optional.
    Reason: `chk$add$path` stays a vector, and Spark-written Delta checkpoints
@@ -230,12 +231,56 @@ agent, each with its reason:
    `struct`, `list`, `map`, or `NA`). `schema()` attaches the schema tree to a
    nested file's data frame as the attribute `qio_nodes`, which
    `read_plan()` needs; a schema data frame without it keeps nested leaves
-   not collectible.
+   not collectible. The tree is used only while the schema's rows are its
+   leaves in file order (same paths and names, and column index when
+   present); a reordered or subset schema keeps the attribute through
+   `[.data.frame` but is read as having no tree, because the tree places
+   leaves by position (#90).
 8. **Assembly is in R, decoding in C.** `qio_parquet_read_leaf()` returns one
    leaf's present values with its definition and repetition levels, decoded
    by the flat scatter; R assembles rows from repetition-level-0 boundaries.
    Reason: Rule 2, and no new native allocation pattern beyond one vector per
    leaf. Revisit with a benchmark if large checkpoints make it slow.
+9. **Selection and nested-read errors are classed** (#99), each
+   `c("<class>", "qio_error", "error", "condition")`, raised by the internal
+   `qio_abort()` with no new dependency: `qio_error_unknown_column` (a path
+   naming no leaf or group), `qio_error_ambiguous_column` (a path naming more
+   than one), `qio_error_nested_unsupported` (a path at or inside a shape qio
+   does not read), `qio_error_nested_path` (a path inside a `LIST` or `MAP`,
+   or a group holding no columns), `qio_error_stale_null_mask` (a struct's
+   null mask no longer matching its rows) and `qio_error_internal` (a
+   consistency check). Argument checks such as `is_null_struct(1:3)` stay
+   plain errors like the rest of the package's. Reason: a caller must be able
+   to tell a bad selection from an unsupported shape, and tests assert the
+   class, with the wording in one snapshot per class.
+10. **The null mask follows every row operation or the operation refuses**
+    (#83), taken 2026-12-23. `[<-.qio_struct` assigns whole rows from a data
+    frame with that data frame's mask (a plain data frame's rows are not
+    null) and leaves the mask alone when only fields or cells change, as
+    `$<-` does; an assignment that adds rows the mask cannot describe is a
+    `qio_error_stale_null_mask` error. Base `rbind()` therefore carries the
+    mask of a struct of plain fields, lists and maps, and refuses a struct
+    holding a struct, whose rows base R extends without the assignment
+    method. For vctrs (and dplyr, tibble and tidyr through it) qio registers
+    `vec_proxy()`, `vec_restore()`, `vec_ptype2()` and `vec_cast()` methods
+    lazily, through `qio_s3_register()` in `.onLoad()`, so vctrs is only a
+    suggestion: the proxy is the fields plus the mask as one more column,
+    `.qio_null`, so slicing (`arrange()`, `filter()`, `slice()`, joins,
+    tibble `[`) and combining (`vec_rbind()`, `bind_rows()`, `vec_c()`,
+    `list_unchop()`) move the mask with the rows. Combining is made to work
+    rather than refused, because it can be done exactly and zulake binds
+    checkpoint parts. A struct combines with a struct, or with a plain data
+    frame (a required struct) into a struct whose plain rows are not null; a
+    row vctrs fills as missing, such as a join's unmatched key, has no struct
+    and is null. Because vctrs restores a combined data frame column by
+    column against its prototype and requires both to have the same columns,
+    a struct's vctrs prototype (`vctrs::vec_ptype()`) carries the `.qio_null`
+    column too, and so does the result of combining only zero-row inputs;
+    every result with rows has the struct's own fields only. A real field
+    named `.qio_null` would be taken for the mask. Rejected: refusing in
+    `vec_ptype2()` (single-input `vec_rbind()` and `bind_rows()` do not call
+    it, and hit a vctrs internal error), and a two-column proxy of fields and
+    mask (the same internal error on every combination).
 
 ## Conversion contracts
 
@@ -349,7 +394,8 @@ Materializing reads will accept `time = c("numeric", "hms")`; the default is
 
 ### Decimal
 
-v0.1.0 reads decimals as `double`; exact fixed-point character is v0.2.0.
+qio reads decimals as `double`; exact fixed-point character is not yet
+supported.
 
 - Read every physical representation (`INT32`, `INT64`, `BYTE_ARRAY`,
   `FIXED_LEN_BYTE_ARRAY`) and apply the declared scale, so unscaled `1230` with
@@ -375,7 +421,7 @@ v0.1.0 reads decimals as `double`; exact fixed-point character is v0.2.0.
 - Returning the unscaled integer, or the raw bytes, is not an option: both are
   silently the wrong quantity rather than an approximation of the right one.
 
-For v0.2.0:
+When exact decimals are supported, which no release yet schedules:
 
 - Return exact fixed-point character, preserving declared trailing zeroes, and
   never route the unscaled integer through `double`.
@@ -417,7 +463,8 @@ message ("deferred to qio 0.2.0"). Since 0.2.0 reads follow
    dedicated interval class.
 
 The roadmap tracks scheduling; this order records type dependencies. Steps 1
-through 5 are v0.1.0; steps 6 and 7 are v0.2.0.
+to 5 shipped in v0.1.0 except exact decimals and decimal writes (step 4), and
+step 6 in 0.2.0; those and step 7 are not yet scheduled.
 
 ## Compatibility
 

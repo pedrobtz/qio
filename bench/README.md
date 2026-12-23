@@ -569,7 +569,7 @@ Byte-splitting only pays for its transpose when the values share structure, so
 random doubles get the cost and little of the benefit. Files are smaller in
 every case. Accepted: this is what the format's own encoding selection does,
 and what Apache Arrow writes by default. Choosing encodings per column is part
-of the writer configuration deferred to v0.2.0.
+of the writer configuration, which is not yet scheduled.
 
 ## Not measured yet
 - **Compression codecs.** Everything here is Snappy, qio's default. Codec

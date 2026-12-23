@@ -1,28 +1,75 @@
-# qio (development version)
+# qio 0.2.0
+
+## Breaking changes
+
+Nested reading (below) changes what some existing calls return (#87):
+
+* Files whose nested columns used to be dropped with a message now return
+  them, so their results gain columns.
+* `columns = "s.a"`, a leaf inside a struct, used to give a message and no
+  column; it now returns a column named `s` holding only that field.
+* Naming in `columns` a nested leaf or group that qio cannot read, such as a
+  list of structs, used to give a message; it is now an error of class
+  `qio_error_nested_unsupported`.
+* The message for skipped nested columns has new text and the class
+  `qio_message_nested_skipped`, so code matching the old text no longer
+  matches it.
+* `read_plan()` has a new `shape` column before `collectible`, so code that
+  indexes the plan by position shifts.
+* `schema()` carries the file's group structure as a `qio_nodes` attribute, so
+  `identical()` against a stored schema data frame fails.
+
+## New features
 
 * `read_parquet()` and `collect()` read nested columns (#73). A struct is a
   data-frame column, a `LIST` a list-column of vectors and a `MAP` a
   list-column of key/value data frames, keeping a null struct, a null list, an
-  empty list and a null element apart; the new `is_null_struct()` returns an
-  optional struct's null rows. `columns` takes group paths (`"add"`) as well
-  as leaf paths (`"add.path"`, which returns `add` with only that field).
-  Lists of structs and other shapes with a repetition level above 1 are left
-  out with one message of class `qio_message_nested_skipped`, and are an error
-  when named in `columns`. `walk_batches()` still reads flat columns only.
-  `read_plan()` has a new `shape` column.
-* **Compatibility:** files whose nested columns used to be dropped with a
-  message now return them, so their results gain columns.
+  empty list and a null element apart. `columns` takes group paths (`"add"`)
+  as well as leaf paths (`"add.path"`, which returns `add` with only that
+  field). Lists of structs and other shapes with a repetition level above 1
+  are left out with one message, and legacy lists and maps, bare repeated
+  fields and `VARIANT` groups are refused the same way, never flattened.
+  `walk_batches()` still reads flat columns only. `read_plan()` reports each
+  leaf's `shape`.
+* The new `is_null_struct()` returns an optional struct's null rows. The mask
+  follows the rows through base `[`, row assignment and vctrs, so
+  `dplyr::arrange()`, `dplyr::filter()`, `dplyr::bind_rows()`, joins,
+  `vctrs::vec_slice()` and tibble `[` keep it right (#83).
+* Selection and nested-read errors have condition classes inheriting from
+  `qio_error`: `qio_error_unknown_column`, `qio_error_ambiguous_column`,
+  `qio_error_nested_unsupported`, `qio_error_nested_path`,
+  `qio_error_stale_null_mask` and `qio_error_internal`; see `?collect` (#99).
+* The message `read_parquet()`, `collect()` and `walk_batches()` emit when they
+  read `DECIMAL` columns as `double` is now a condition of class
+  `qio_message_decimal_double`. It names the columns with their precision and
+  scale, and its `columns` field is a data frame of `path`, `physical_type`,
+  `precision` and `scale`, so a caller can muffle it with
+  `withCallingHandlers()` for the columns it has checked (#74).
+
+## Bug fixes
+
+* `INT64` columns encoded as `DELTA_BINARY_PACKED` read correctly whatever the
+  bit width of their deltas. A width from 33 to 63 other than 40, 48 or 56
+  returned wrong values or failed with an "encodings ... not supported" error;
+  such widths are common in unsorted timestamps written by Spark and DuckDB
+  (#84, vendored carquet fix).
 * Columns that share a path, as Arrow writes two columns of one name, each get
   their own conversion; the second used to get the first one's, turning an
   `INT32` into a `Date` (#44).
+* A definition or repetition level above its column's maximum is an error
+  even when it fits the level's bit width; such a corrupt file used to read as
+  valid data whenever the maximum was one less than a power of two (#88,
+  vendored carquet fix).
 * A data page with no values, which Arrow writes between two pages of a
   repeated column, no longer stops a read (vendored carquet fix).
-* The message `read_parquet()`, `collect()` and `walk_batches()` emit when they
-  read `DECIMAL` columns as `double` is now a condition of class
-  `qio_message_decimal_double` (a `message`). It names the columns with their
-  precision and scale, and its `columns` field is a data frame of `path`,
-  `physical_type`, `precision` and `scale`, so a caller can muffle it with
-  `withCallingHandlers()` for the columns it has checked (#74).
+* Reading a nullable string column with compressed pages no longer does
+  undefined pointer arithmetic that clang's UBSan reports (#91, vendored
+  carquet fix).
+
+## Other changes
+
+* The decimal message and the documentation no longer promise exact decimals,
+  or other features, for a named release (#86).
 
 # qio 0.1.2
 

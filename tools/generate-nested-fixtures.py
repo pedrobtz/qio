@@ -16,6 +16,12 @@ nested_unsupported.parquet holds the shapes qio refuses (a list of structs and
 a list of lists) next to columns it reads, so that skipping them is seen not
 to disturb the rest.
 
+nested_sibling_groups.parquet holds two groups that share a name inside a
+struct (#92), and nested_legacy.parquet two legacy lists made by renaming a
+standard LIST's repeated group in the footer (#93). Both were added with
+pyarrow 27.0.0 by running this script into a scratch directory and copying
+only them, so the other files keep their 25.0.0 bytes.
+
 The expected values are written out by hand in test-nested.R from the data
 below; qio is never used to produce them.
 
@@ -248,3 +254,227 @@ dup = pa.Table.from_arrays(
 )
 pq.write_table(dup, path("duplicate_paths.parquet"))
 print("edge, empty, long and duplicate_paths written")
+
+# Two groups that share a name inside a struct (#92). Arrow writes duplicate
+# field names; the schema tree must keep each `g` with its own leaf.
+g_int = pa.StructArray.from_arrays(
+    [pa.array([1, None, 3, None], pa.int32())],
+    ["v"],
+    mask=pa.array([False, False, True, False]),
+)
+g_str = pa.StructArray.from_arrays(
+    [pa.array(["a", "b", None, None], pa.string())],
+    ["v"],
+    mask=pa.array([False, True, False, False]),
+)
+siblings = pa.table(
+    {
+        "id": pa.array([1, 2, 3, 4], pa.int32()),
+        "s": pa.StructArray.from_arrays(
+            [g_int, g_str], ["g", "g"], mask=pa.array([False, False, False, True])
+        ),
+    }
+)
+pq.write_table(siblings, path("nested_sibling_groups.parquet"))
+print("nested_sibling_groups written")
+
+
+# Legacy lists (#93) that only Parquet's backward-compatibility rules tell from
+# a three-level LIST: a repeated group named `array`, or `<list>_tuple`, with
+# one field is the element itself (a struct), not a wrapper around it. No
+# writer qio can drive makes these, so a standard LIST is written and its
+# repeated group and element renamed in the footer. The rename changes no
+# level, so the pages stay valid. The footer is re-encoded with this minimal
+# Thrift compact-protocol codec, which round-trips pyarrow's footer exactly.
+
+
+def _varint(b, i):
+    shift = result = 0
+    while True:
+        x = b[i]
+        i += 1
+        result |= (x & 0x7F) << shift
+        shift += 7
+        if not x & 0x80:
+            return result, i
+
+
+def _unzigzag(n):
+    return (n >> 1) ^ -(n & 1)
+
+
+def _read(b, i, t):
+    if t in (1, 2):
+        return t == 1, i
+    if t == 3:
+        return b[i], i + 1
+    if t in (4, 5, 6):
+        v, i = _varint(b, i)
+        return _unzigzag(v), i
+    if t == 7:
+        return b[i : i + 8], i + 8
+    if t == 8:
+        n, i = _varint(b, i)
+        return bytes(b[i : i + n]), i + n
+    if t in (9, 10):
+        h = b[i]
+        i += 1
+        n, et = h >> 4, h & 0x0F
+        if n == 15:
+            n, i = _varint(b, i)
+        items = []
+        for _ in range(n):
+            if et in (1, 2):
+                items.append(b[i] == 1)
+                i += 1
+            else:
+                v, i = _read(b, i, et)
+                items.append(v)
+        return (et, items), i
+    if t == 12:
+        return _read_struct(b, i)
+    raise ValueError(f"unsupported Thrift type {t}")
+
+
+def _read_struct(b, i):
+    fields, last = [], 0
+    while True:
+        h = b[i]
+        i += 1
+        if h == 0:
+            return fields, i
+        delta, t = h >> 4, h & 0x0F
+        if delta == 0:
+            fid, i = _varint(b, i)
+            fid = _unzigzag(fid)
+        else:
+            fid = last + delta
+        last = fid
+        v, i = _read(b, i, t)
+        fields.append([fid, t, v])
+
+
+def _put_varint(out, n):
+    while True:
+        if n < 0x80:
+            out.append(n)
+            return
+        out.append((n & 0x7F) | 0x80)
+        n >>= 7
+
+
+def _zigzag(n):
+    return (n << 1) ^ (n >> 63)
+
+
+def _write(out, t, v):
+    if t == 3:
+        out.append(v)
+    elif t in (4, 5, 6):
+        _put_varint(out, _zigzag(v))
+    elif t == 7:
+        out += v
+    elif t == 8:
+        _put_varint(out, len(v))
+        out += v
+    elif t in (9, 10):
+        et, items = v
+        if len(items) < 15:
+            out.append((len(items) << 4) | et)
+        else:
+            out.append(0xF0 | et)
+            _put_varint(out, len(items))
+        for item in items:
+            if et in (1, 2):
+                out.append(1 if item else 2)
+            else:
+                _write(out, et, item)
+    elif t == 12:
+        _write_struct(out, v)
+    else:
+        raise ValueError(f"unsupported Thrift type {t}")
+
+
+def _write_struct(out, fields):
+    last = 0
+    for fid, t, v in fields:
+        if t in (1, 2):
+            t = 1 if v else 2
+        delta = fid - last
+        if 0 < delta <= 15:
+            out.append((delta << 4) | t)
+        else:
+            out.append(t)
+            _put_varint(out, _zigzag(fid))
+        last = fid
+        if t not in (1, 2):
+            _write(out, t, v)
+    out.append(0)
+
+
+def _field(fields, fid):
+    return next(f for f in fields if f[0] == fid)
+
+
+def rename_in_footer(name, renames):
+    """Rename schema elements and the matching path_in_schema entries.
+
+    `renames` maps a column's path (a tuple of names) to its new names."""
+    raw = open(path(name), "rb").read()
+    length = int.from_bytes(raw[-8:-4], "little")
+    start = len(raw) - 8 - length
+    footer, end = _read_struct(raw, start)
+    assert end == len(raw) - 8
+    check = bytearray()
+    _write_struct(check, footer)
+    assert bytes(check) == raw[start:end], "the codec does not round-trip"
+
+    # Schema elements are depth-first; rebuild each one's path to rename it.
+    elements = _field(footer, 2)[2][1]
+    stack = []  # (path, children left)
+    for element in elements[1:]:
+        while stack and stack[-1][1] == 0:
+            stack.pop()
+        parent = stack[-1][0] if stack else ()
+        if stack:
+            stack[-1][1] -= 1
+        own = parent + (_field(element, 4)[2].decode(),)
+        for old, new in renames.items():
+            if own == old[: len(own)]:
+                _field(element, 4)[2] = new[len(own) - 1].encode()
+        children = [f for f in element if f[0] == 5]
+        if children and children[0][2] > 0:
+            stack.append([own, children[0][2]])
+    for group in _field(footer, 4)[2][1]:
+        for chunk in _field(group, 1)[2][1]:
+            meta = _field(chunk, 3)[2]
+            parts = _field(meta, 3)[2][1]
+            key = tuple(p.decode() for p in parts)
+            if key in renames:
+                parts[:] = [p.encode() for p in renames[key]]
+
+    out = bytearray()
+    _write_struct(out, footer)
+    data = raw[:start] + bytes(out) + len(out).to_bytes(4, "little") + b"PAR1"
+    open(path(name), "wb").write(data)
+
+
+legacy = pa.table(
+    {
+        "id": pa.array([1, 2, 3, 4], pa.int32()),
+        "a": pa.array([[1, 2], None, [], [None]], pa.list_(pa.int32())),
+        "b": pa.array([[5], [None, 6], None, []], pa.list_(pa.int32())),
+    }
+)
+# No ARROW:schema, which would still carry the old names.
+pq.write_table(legacy, path("nested_legacy.parquet"), store_schema=False)
+rename_in_footer(
+    "nested_legacy.parquet",
+    {
+        ("a", "list", "element"): ("a", "array", "x"),
+        ("b", "list", "element"): ("b", "b_tuple", "x"),
+    },
+)
+print(pq.ParquetFile(path("nested_legacy.parquet")).schema)
+print(pq.read_table(path("nested_legacy.parquet")).to_pylist())
+print("nested_legacy written")

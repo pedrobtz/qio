@@ -127,8 +127,9 @@ close_parquet <- function(x) {
 #'
 #'   For a nested file the data frame also carries the file's group structure
 #'   in an attribute, which [read_plan()] uses to place each leaf in its
-#'   struct, `LIST` or `MAP`; a schema data frame without it reads its nested
-#'   leaves as not collectible.
+#'   struct, `LIST` or `MAP`. A schema data frame without it, or one whose
+#'   rows were reordered or subset, reads its nested leaves as not
+#'   collectible.
 #'
 #' @seealso [read_plan()] for the R type each column will produce,
 #'   [column_chunks()] for how each is stored, and [parquet_type_mapping()] for
@@ -274,9 +275,10 @@ metadata.qio_parquet_file <- function(x, ...) {
 #' A `DECIMAL` column is read as `double` with its scale applied, so its values
 #' may be inexact. The unscaled integer survives the conversion only while it
 #' is within `[-2^53, 2^53]`, which every `DECIMAL(p, s)` with `p <= 15`
-#' satisfies; the result is then the `double` nearest the decimal. A read that selects any decimal column signals one
-#' message, of class `qio_message_decimal_double` (inheriting from `message`
-#' and `condition`), however many columns, row groups or batches it covers.
+#' satisfies; the result is then the `double` nearest the decimal. A read that
+#' selects any decimal column signals one message, of class
+#' `qio_message_decimal_double` (inheriting from `message` and `condition`),
+#' however many columns, row groups or batches it covers.
 #' Its `columns` field is a data frame with one row per selected decimal
 #' column: `path` (the complete column path), `physical_type`, and integer
 #' `precision` and `scale`. A caller that has checked those columns can
@@ -290,6 +292,21 @@ metadata.qio_parquet_file <- function(x, ...) {
 #'   }
 #' )
 #' ```
+#'
+#' @section Conditions:
+#' Selection and nested-read errors have classes, each inheriting from
+#' `qio_error`, `error` and `condition`, so a caller can tell them apart
+#' without matching the wording:
+#'
+#' * `qio_error_unknown_column`: a path in `columns` names no column or group.
+#' * `qio_error_ambiguous_column`: a path names more than one leaf or group.
+#' * `qio_error_nested_unsupported`: a path names a leaf or group whose shape
+#'   qio does not read, such as a list of structs.
+#' * `qio_error_nested_path`: a path inside a `LIST` or `MAP`, which must be
+#'   selected whole, or a group that holds no columns.
+#' * `qio_error_stale_null_mask`: raised by [is_null_struct()] when a struct's
+#'   null mask no longer matches its rows.
+#' * `qio_error_internal`: a consistency check failed; please report it.
 #'
 #' @param x A `qio_parquet_file` object.
 #' @param ... Reserved for future use.
@@ -752,14 +769,14 @@ qio_column_kinds <- function(plan, columns) {
   kind
 }
 
-# One message per read when decimal columns are present. qio 0.1.x reads them
-# as double with the scale applied; exact fixed-point character is v0.2.0, so
-# the values may be inexact and the user is told once. The message is a
-# `qio_message_decimal_double` condition whose `columns` data frame lists the
-# selected decimal leaves, so a caller that has vetted them can muffle exactly
-# those. `schema` and `plan` have one row per leaf, in the same order, and
-# `columns` is the selection qio_select_columns() returned. See
-# .agents/TYPES.md, "Decimal".
+# One message per read when decimal columns are present. qio reads them as
+# double with the scale applied; exact fixed-point reads are not yet
+# supported, so the values may be inexact and the user is told once. The
+# message is a `qio_message_decimal_double` condition whose `columns` data
+# frame lists the selected decimal leaves, so a caller that has vetted them can
+# muffle exactly those. `schema` and `plan` have one row per leaf, in the same
+# order, and `columns` is the leaf indexes qio_item_leaves() returned for the
+# selection (NULL for every leaf). See .agents/TYPES.md, "Decimal".
 qio_message_decimal <- function(schema, plan, columns) {
   selected <- if (is.null(columns)) seq_len(nrow(plan)) else columns
   decimal <- selected[which(startsWith(plan$converter[selected], "decimal_"))]
@@ -797,7 +814,7 @@ qio_message_decimal <- function(schema, plan, columns) {
     if (n == 1L) "" else "s",
     " as double; values may be inexact: ",
     listed,
-    ". Exact decimals are deferred to qio 0.2.0.\n"
+    ". Exact decimals are not yet supported.\n"
   )
   message(structure(
     class = c("qio_message_decimal_double", "message", "condition"),
