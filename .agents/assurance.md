@@ -67,11 +67,11 @@ One row per boundary the package crosses. An oracle knows the answer:
 | STRING, JSON, binary decode | Arrow fixtures with known values | tests/testthat/test-external.R |
 | ENUM decode | fixture from parquet-java | gap #56 |
 | Dictionary decode, including fallback and nulls | Arrow fixtures with whole-column expectations; path counters assert the branch | tests/testthat/test-external.R |
-| DELTA_BINARY_PACKED decode | pyarrow fixture with exact sequences | tests/testthat/test-external.R |
+| DELTA_BINARY_PACKED decode | pyarrow fixtures with exact sequences; every mini-block bit width (1-64 for INT64, 1-32 for INT32), flat and in a list, checked against the generator's values (#84) | tests/testthat/test-external.R |
 | DELTA_BINARY_PACKED decode | random and extreme deltas, ragged last miniblock, against pyarrow | gap #56 |
 | DELTA_LENGTH_BYTE_ARRAY, DELTA_BYTE_ARRAY decode | whole columns against pyarrow (two values of 300 are asserted now) | gap #56 |
 | BYTE_STREAM_SPLIT decode | pyarrow fixture, FLOAT and DOUBLE in full | tests/testthat/test-external.R |
-| RLE/bit-packed hybrid levels, RLE BOOLEAN, DATA_PAGE_V2 | pyarrow fixture recomputed from the generator's pattern; corpus file | tests/testthat/test-external.R |
+| RLE/bit-packed hybrid levels, RLE BOOLEAN, DATA_PAGE_V2 | pyarrow fixture recomputed from the generator's pattern; corpus file; byte-patched level runs above the maximum refused, as Arrow refuses them (#88) | tests/testthat/test-external.R |
 | Snappy, gzip, zstd, LZ4_RAW decode | pyarrow fixture, one codec per column, known values | tests/testthat/test-external.R |
 | Legacy LZ4 (Hadoop framing) decode | parquet-testing hadoop_lz4 files and their documented values | gap #56 |
 | Codec and encoding encode | round trip and `column_chunks()` encodings; Arrow against the input by hand only | gap #57 |

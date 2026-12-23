@@ -1523,3 +1523,100 @@ test_that("a GEOMETRY CRS of any length is reported whole", {
     "crs=OGC:CRS84, algorithm=SPHERICAL"
   )
 })
+
+# --- Decoder edges from the 0.2.0 review ----------------------------------------
+# Written by tools/generate-decode-fixtures.py; parquet/SOURCE.md has the
+# provenance. Each expectation restates the generator's data, never qio's.
+
+test_that("DELTA_BINARY_PACKED decodes every mini-block bit width (#84)", {
+  skip_if_not_installed("bit64")
+  expected <- delta_widths_expected()
+  for (read in read_both_paths("delta_widths.parquet", int64 = "integer64")) {
+    # Widths 1-64 once each for INT64, 1-32 four times for INT32.
+    expect_identical(as.character(read$i64), expected$i64)
+    expect_identical(read$i32, expected$i32)
+  }
+
+  # The same INT64 values in a list<int64> on a DATA_PAGE_V2 page. Row r
+  # holds r %% 6 values, except that row r is null when r %% 6 == 4.
+  lists <- list()
+  at <- 0L
+  r <- 0L
+  while (at < length(expected$i64)) {
+    if (r %% 6L == 4L) {
+      lists[length(lists) + 1L] <- list(NULL)
+    } else {
+      take <- min(r %% 6L, length(expected$i64) - at)
+      lists[[length(lists) + 1L]] <- expected$i64[at + seq_len(take)]
+      at <- at + take
+    }
+    r <- r + 1L
+  }
+  as_text <- function(x) lapply(x, function(v) if (is.null(v)) NULL else as.character(v))
+  for (read in read_both_paths("delta_widths-list.parquet", int64 = "integer64")) {
+    expect_identical(as_text(read$l), lists)
+  }
+})
+
+test_that("a level masked into range by its bit width is refused (#88)", {
+  # Each file has one RLE run whose value exceeds the column's maximum level
+  # but fits it once the bits above the level width are dropped, which is how
+  # carquet used to read it: as present values, or, for the repetition level,
+  # as a valid start of every row. The R arrow package refuses all four as
+  # malformed levels.
+  files <- c(
+    "rle_level-def1.parquet" = "x", # flat, max_def 1: 3 read as 1
+    "rle_level-def2.parquet" = "s.a", # struct field, max_def 2: 6 read as 2
+    "rle_level-def3.parquet" = "l.list.element", # max_def 3: 7 read as 3
+    "rle_level-rep1.parquet" = "l.list.element" # max_rep 1: 2 read as 0
+  )
+  for (name in names(files)) {
+    message <- paste0("cannot decode column '", files[[name]], "'")
+    expect_error(read_parquet(ext(name)), message, fixed = TRUE, info = name)
+    file <- open_parquet(ext(name), mmap = FALSE)
+    expect_error(collect(file), message, fixed = TRUE, info = name)
+    close_parquet(file)
+  }
+})
+
+test_that("strings on pages with fewer values than levels read (#91)", {
+  # Every page after the first has nulls, so it decodes fewer values than it
+  # has levels. carquet's retained-page fixup used to walk the stale tail of
+  # its value buffer too, which UBSan reports as a pointer overflow; the
+  # sanitizer legs run this test to see it.
+  i <- 0:299
+  expected <- c(
+    strrep("a", 2^22),
+    ifelse(i %% 3L == 0L, NA_character_, paste0("v", i))
+  )
+  for (read in read_both_paths("retained_strings.parquet")) {
+    expect_identical(read$x, expected)
+  }
+  file <- open_parquet(ext("retained_strings.parquet"), mmap = FALSE)
+  withr::defer(close_parquet(file))
+  batches <- list()
+  walk_batches(
+    file,
+    function(batch, index) batches[[index]] <<- batch$x,
+    batch_size = 7L
+  )
+  expect_identical(unlist(batches), expected)
+})
+
+test_that("a read that starts on an empty data page steps over it (#94)", {
+  # The first data page holds exactly qio's 65,536-value read chunk, so the
+  # second read of the leaf begins on the empty page after it.
+  expected <- list(
+    rep(c(0L, 1L), 32768L),
+    1:2,
+    NULL,
+    3L,
+    integer(0),
+    4:6
+  )
+  for (name in c("empty_page-v1.parquet", "empty_page-v2.parquet")) {
+    for (read in read_both_paths(name)) {
+      expect_identical(read$l, expected, info = name)
+    }
+  }
+})

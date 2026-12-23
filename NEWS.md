@@ -17,6 +17,18 @@
   `INT32` into a `Date` (#44).
 * A data page with no values, which Arrow writes between two pages of a
   repeated column, no longer stops a read (vendored carquet fix).
+* `INT64` columns encoded as `DELTA_BINARY_PACKED` read correctly whatever
+  their deltas' bit width. A width from 33 to 63 other than 40, 48 or 56
+  returned wrong values or failed with an "encodings ... not supported" error;
+  such widths are common in unsorted timestamps written by Spark and DuckDB
+  (#84, vendored carquet fix).
+* A definition or repetition level above its column's maximum is an error
+  even when it fits the level's bit width; such a corrupt file used to read as
+  valid data whenever the maximum was one less than a power of two (#88,
+  vendored carquet fix).
+* Reading a nullable string column with compressed pages no longer does
+  undefined pointer arithmetic that clang's UBSan reports (#91, vendored
+  carquet fix).
 * The message `read_parquet()`, `collect()` and `walk_batches()` emit when they
   read `DECIMAL` columns as `double` is now a condition of class
   `qio_message_decimal_double` (a `message`). It names the columns with their
