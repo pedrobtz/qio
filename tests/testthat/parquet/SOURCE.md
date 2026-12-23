@@ -588,3 +588,44 @@ lists of strings and nested structs inside.
 The delta-rs files come from `crates/test/tests/data/` of
 [delta-io/delta-rs](https://github.com/delta-io/delta-rs) at commit
 `40439ad6d37a9e99add5bd80796aa6179ebe339f`.
+
+## Decoder fixtures from the 0.2.0 review (#84, #88, #91, #94)
+
+Written by `tools/generate-decode-fixtures.py` with `pyarrow` 27.0.0, under
+the Apache License 2.0; the `rle_level-*` and `empty_page-*` files are then
+patched byte by byte. Each reaches a decoder path in the vendored carquet
+library that no other fixture does, and the generator aborts if a file loses
+the property its test relies on. The expectations in `test-external.R` come
+from the generator's data, never from a qio read. A rerun writes the same
+bytes.
+
+| File | What it holds |
+|---|---|
+| `delta_widths.parquet` | 4,097 rows, `DELTA_BINARY_PACKED`, uncompressed: an `INT64` column with one mini-block at every bit width 1-64 and an `INT32` column with every width 1-32 four times. The generator parses the written delta streams to check the widths |
+| `delta_widths-list.parquet` | the same `INT64` values in a `list<int64>` on a `DATA_PAGE_V2` page, row `r` holding `r %% 6` of them and null when `r %% 6 == 4` |
+| `delta_widths-expected.txt.gz` | both columns' values as decimal text, one row per line, because an `INT64` past 2^53 cannot be restated in R arithmetic |
+| `rle_level-def1.parquet` | 100 rows of an optional `INT32` (`max_def` 1) whose definition-level run value is patched from 1 to 3 |
+| `rle_level-def2.parquet` | an optional struct of two optional `INT32` fields (`max_def` 2), field `a`'s run value patched from 2 to 6 |
+| `rle_level-def3.parquet` | `list<int32>` (`max_def` 3), the definition-level run value patched from 3 to 7 |
+| `rle_level-rep1.parquet` | the same list, the repetition-level run value patched from 0 to 2 |
+| `retained_strings.parquet` | an optional string column, zstd, 64-byte pages: one 4 MiB value, then 300 values of which every third is null |
+| `empty_page-v1.parquet` | `list<int32>`, zstd: a first data page of exactly 65,536 values, then an empty data page (`num_values = 0`) copied from a file pyarrow wrote with its own empty page, then the last 8 values |
+| `empty_page-v2.parquet` | the same with `DATA_PAGE_V2` |
+
+Every `rle_level-*` value fits the level's bit width but exceeds the maximum,
+so a decoder that masks the run value into range reads valid data. The R
+`arrow` package (24.0.0) refuses all four as malformed levels; `pyarrow`
+27.0.0 refuses the three nested ones and reads `rle_level-def1` as present
+values.
+
+`empty_page-*` places the empty page where qio's second read of the leaf
+starts, which is the case `carquet_column_ensure_page_loaded()`'s skip loop
+handles (see the empty-data-page entry in `.agents/VENDORED.md`). An empty
+page at the start of a chunk, or two in a row, would reach it too, but Apache
+Arrow reads either as the end of the chunk and drops the rest, so neither has
+an independent answer.
+
+`retained_strings.parquet` is for the sanitizer legs: under
+`-fsanitize=undefined` the unfixed reader reports a pointer overflow in
+`page_reader.c` on most runs, depending on where the allocator puts the 4 MiB
+decompression buffer.
