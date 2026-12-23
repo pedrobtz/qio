@@ -48,10 +48,11 @@ it for Claude Code.
 
 ## Current state
 
-Version 0.1.1 is on CRAN (published 2026-09-29); the default branch is
-`0.1.1.9000`, verified 2026-11-11. Since 0.1.1, `write_parquet()` writes
-binary, `GEOMETRY` and `GEOGRAPHY` columns with geospatial statistics, and
-`geospatial_statistics()` reports them; see `NEWS.md`.
+Version 0.1.2 is on CRAN (published 2026-11-14). The default branch is
+`0.2.0`, ready to submit when CRAN reopens on 2027-01-07, verified
+2026-12-23. Since 0.1.2, `read_parquet()` and `collect()` read structs, lists
+and maps of repetition level 1, and three vendored carquet decoder defects
+are fixed; see `NEWS.md`.
 
 ## Versions and dependents
 
