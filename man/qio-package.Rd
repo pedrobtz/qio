@@ -4,9 +4,9 @@
 \name{qio-package}
 \alias{qio}
 \alias{qio-package}
-\title{qio: Read and Write 'Apache Parquet' Files}
+\title{qio: Read and Write Apache Parquet Files}
 \description{
-Read and write 'Apache Parquet' files. Whole files are read with a single call, and larger ones can be opened to inspect their schema and read selected columns, row groups, or batches. Built on the bundled C library 'carquet', with no required R package dependencies.
+Read and write Apache Parquet files. Whole files are read with a single call, and larger ones can be opened to inspect their schema and read selected columns, row groups, or batches. Built on the bundled C library 'carquet', with no required R package dependencies.
 }
 \seealso{
 Useful links:
@@ -28,6 +28,11 @@ Authors:
 
 Other contributors:
 \itemize{
+  \item Yann Collet (LZ4 and Zstandard source code (BSD licenses)) [contributor, copyright holder]
+  \item Meta Platforms, Inc. and affiliates (Zstandard source code (BSD 3-clause license)) [copyright holder]
+  \item Tino Reichardt (Zstandard threading implementation) [contributor, copyright holder]
+  \item Google Inc. (Snappy implementation in carquet (BSD 3-clause license)) [copyright holder]
+  \item carquet contributors (Snappy implementation in carquet) [contributor, copyright holder]
   \item vctrs authors (qio_s3_register() helper (MIT license)) [contributor, copyright holder]
 }
 
