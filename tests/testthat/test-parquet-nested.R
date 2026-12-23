@@ -354,6 +354,56 @@ test_that("read_plan() places leaves only for the schema in file order (#90)", {
   expect_true(all(plan$collectible))
 })
 
+test_that("a nested read inside a walk_batches() callback is refused (#95)", {
+  file <- open_parquet(ext("nested_shapes.parquet"))
+  withr::defer(close_parquet(file))
+  errors <- list()
+  walk_batches(
+    file,
+    function(batch, index) {
+      errors$collect <<- tryCatch(
+        collect(file, columns = "s"),
+        error = identity
+      )
+      # The leaf read itself, which collect() reaches only once the flat read
+      # has passed its own busy check.
+      errors$leaf <<- tryCatch(
+        qio_read_nested_item(
+          file,
+          list(leaves = 2L, top = 2L),
+          read_plan(schema(file)),
+          schema(file),
+          qio_plan_layout(schema(file)),
+          NULL,
+          0L,
+          8L,
+          new.env()
+        ),
+        error = identity
+      )
+    },
+    columns = "id"
+  )
+  # The busy error comes from C and has no class; its text is stable.
+  expect_s3_class(errors$collect, "error")
+  expect_s3_class(errors$leaf, "error")
+  expect_match(
+    conditionMessage(errors$collect),
+    "already has an active read",
+    fixed = TRUE
+  )
+  expect_match(
+    conditionMessage(errors$leaf),
+    "already has an active read",
+    fixed = TRUE
+  )
+  # The handle is not left busy.
+  expect_identical(
+    collect(file, columns = "s"),
+    expected_nested_shapes()["s"]
+  )
+})
+
 # --- Null structs ---------------------------------------------------------------
 
 test_that("is_null_struct() follows row subsetting and refuses a stale mask", {
