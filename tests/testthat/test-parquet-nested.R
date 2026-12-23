@@ -354,9 +354,154 @@ test_that("is_null_struct() follows row subsetting and refuses a stale mask", {
   expect_identical(is_null_struct(result$rs), rep(FALSE, 8L))
   expect_identical(is_null_struct(mtcars[1:2, ]), c(FALSE, FALSE))
   expect_error(is_null_struct(1:3), "must be a data frame")
-  combined <- rbind(result[1:2, ], result[3:4, ])
-  expect_error(is_null_struct(combined$s), class = "qio_error_stale_null_mask")
-  expect_snapshot(is_null_struct(combined$s), error = TRUE, cnd_class = TRUE)
+  # A mask whose length no longer matches the rows is refused, never guessed.
+  stale <- s[1:3, ]
+  attr(stale, "null") <- c(FALSE, TRUE)
+  expect_error(is_null_struct(stale), class = "qio_error_stale_null_mask")
+  expect_snapshot(is_null_struct(stale), error = TRUE, cnd_class = TRUE)
+})
+
+test_that("rbind() carries the mask or refuses (#83)", {
+  result <- read_parquet(ext("nested_shapes.parquet"))
+  null <- c(FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE)
+  # sm holds lists and maps but no struct, so rbind() assigns its whole rows.
+  flat <- result[c("id", "sm")]
+  combined <- rbind(flat[c(7L, 1L), ], flat[2:3, ])
+  expect_identical(combined$id, c(7L, 1L, 2L, 3L))
+  expect_identical(
+    is_null_struct(combined$sm),
+    c(FALSE, FALSE, TRUE, FALSE)
+  )
+  # s holds the struct inner, whose rows rbind() extends without a mask.
+  expect_error(
+    rbind(result[1:2, ], result[3:4, ]),
+    class = "qio_error_stale_null_mask"
+  )
+  expect_snapshot(
+    rbind(result[1:2, ], result[3:4, ]),
+    error = TRUE,
+    cnd_class = TRUE
+  )
+})
+
+test_that("the null mask follows vctrs, dplyr and tibble reordering (#83)", {
+  skip_if_not_installed("vctrs")
+  result <- read_parquet(ext("nested_shapes.parquet"))
+  null <- c(FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE)
+  inner <- c(FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE)
+  # Not its own reverse, so a mask kept in place or reversed is wrong.
+  perm <- c(2L, 1L, 3:8)
+  check <- function(x, rows, label) {
+    expect_identical(is_null_struct(x$s), null[rows], label = label)
+    expect_identical(is_null_struct(x$s$inner), inner[rows], label = label)
+    expect_identical(x$s$a, result$s$a[rows], label = label)
+    expect_identical(x$id, rows, label = label)
+  }
+
+  check(result[perm, ], perm, "base `[`")
+  check(vctrs::vec_slice(result, perm), perm, "vec_slice()")
+  expect_identical(
+    is_null_struct(vctrs::vec_slice(result$s, perm)),
+    null[perm]
+  )
+
+  skip_if_not_installed("dplyr")
+  ordered <- result
+  ordered$.o <- perm
+  check(dplyr::arrange(ordered, .o), perm, "arrange()")
+  check(dplyr::filter(result, id %in% c(7L, 2L, 4L)), c(2L, 4L, 7L), "filter()")
+  check(dplyr::slice(result, perm), perm, "slice()")
+
+  skip_if_not_installed("tibble")
+  check(tibble::as_tibble(result)[perm, ], perm, "tibble `[`")
+})
+
+test_that("vctrs and dplyr combine rows with their masks (#83)", {
+  skip_if_not_installed("vctrs")
+  result <- read_parquet(ext("nested_shapes.parquet"))
+  null <- c(FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE)
+  both <- vctrs::vec_rbind(result[c(7L, 1L), ], result[2:3, ])
+  expect_identical(is_null_struct(both$s), null[c(7L, 1L, 2L, 3L)])
+  expect_identical(both$s$a, result$s$a[c(7L, 1L, 2L, 3L)])
+  inner <- c(FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE)
+  expect_identical(is_null_struct(both$s$inner), inner[c(7L, 1L, 2L, 3L)])
+  expect_identical(names(both$s), names(result$s))
+  expect_identical(
+    is_null_struct(vctrs::vec_c(result$s[2L, ], result$s[1L, ])),
+    c(TRUE, FALSE)
+  )
+  expect_identical(is_null_struct(vctrs::vec_rbind(result)$s), null)
+  chopped <- vctrs::vec_chop(result$s, sizes = c(3L, 5L))
+  expect_identical(
+    is_null_struct(vctrs::list_unchop(chopped[2:1])),
+    null[c(4:8, 1:3)]
+  )
+  # A plain data frame, as a required struct reads, has no null rows.
+  plain <- data.frame(id = 9L)
+  plain$s <- data.frame(a = 5L)
+  mixed <- vctrs::vec_rbind(result[2L, c("id", "s")], plain)
+  expect_identical(is_null_struct(mixed$s), c(TRUE, FALSE))
+  expect_identical(mixed$s$a, c(NA, 5L))
+
+  skip_if_not_installed("dplyr")
+  bound <- dplyr::bind_rows(result[c(7L, 1L), ], result[2:3, ])
+  expect_identical(is_null_struct(bound$s), null[c(7L, 1L, 2L, 3L)])
+  # A row a join adds for an unmatched key has no struct: it is null.
+  joined <- dplyr::left_join(
+    data.frame(id = c(4L, 99L, 2L)),
+    result[c("id", "s")],
+    by = "id"
+  )
+  expect_identical(is_null_struct(joined$s), c(FALSE, TRUE, TRUE))
+  expect_identical(joined$s$a, c(4L, NA, NA))
+})
+
+test_that("row assignment keeps the null mask right (#83)", {
+  result <- read_parquet(ext("nested_shapes.parquet"))
+  null <- c(FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE)
+
+  # Whole rows take the mask of the rows assigned.
+  s <- result$s
+  s[1, ] <- s[2, ]
+  expect_identical(is_null_struct(s), replace(null, 1L, TRUE))
+  expect_identical(s$a[[1]], NA_integer_)
+  s <- result$s
+  s[c(1L, 2L), ] <- result$s[c(2L, 1L), ]
+  expect_identical(is_null_struct(s), null[c(2L, 1L, 3:8)])
+  s <- result$s
+  s[c(FALSE, TRUE), ] <- result$s[c(1L, 3L, 5L, 8L), ]
+  expect_identical(
+    is_null_struct(s),
+    c(FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE)
+  )
+  # A plain data frame has no null rows.
+  s <- result$s
+  s[2, ] <- as.data.frame(lapply(result$s[1, ], identity))
+  expect_false(is_null_struct(s)[[2]])
+
+  # Through the data frame that holds the struct.
+  x <- result
+  x[1, ] <- result[2, ]
+  expect_identical(is_null_struct(x$s), replace(null, 1L, TRUE))
+  expect_identical(is_null_struct(x$s$inner)[[1]], TRUE)
+
+  # Editing fields leaves the mask as it was, as `$<-` does.
+  s <- result$s
+  s[2, "a"] <- 5L
+  expect_identical(is_null_struct(s), null)
+  s$k <- 0
+  expect_identical(is_null_struct(s), null)
+  s[["b"]] <- NULL
+  expect_identical(is_null_struct(s), null)
+  expect_identical(names(s), c("a", "inner", "k"))
+})
+
+test_that("an assignment that adds rows without a mask is refused (#83)", {
+  s <- read_parquet(ext("nested_shapes.parquet"))$sm
+  expect_error(s[10, "tags"] <- list("q"), class = "qio_error_stale_null_mask")
+  expect_identical(nrow(s), 8L)
+  s[9, ] <- s[2, ]
+  expect_identical(is_null_struct(s)[[9]], TRUE)
 })
 
 # --- Internal consistency -------------------------------------------------------

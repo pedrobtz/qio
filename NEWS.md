@@ -27,6 +27,11 @@
   `qio_error`: `qio_error_unknown_column`, `qio_error_ambiguous_column`,
   `qio_error_nested_unsupported`, `qio_error_nested_path`,
   `qio_error_stale_null_mask` and `qio_error_internal`; see `?collect` (#99).
+* `is_null_struct()`'s mask now follows rows that vctrs, dplyr and tibble
+  reorder, filter, join or combine (`dplyr::arrange()`, `dplyr::bind_rows()`,
+  `vctrs::vec_slice()`, tibble `[`), and row assignment (`x[i, ] <- value`);
+  it used to stay in place and give the wrong rows. Base `rbind()` of a
+  struct holding a struct is now refused when it runs (#83).
 
 # qio 0.1.2
 

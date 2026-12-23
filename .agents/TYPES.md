@@ -181,9 +181,10 @@ agent, each with its reason:
    a `c("qio_struct", "data.frame")` column whose logical attribute `null` has
    one value per row; a required struct is a plain data frame.
    `[.qio_struct` re-subsets the mask, so outer `d[i, ]`, `head()`,
-   `subset()` and column selection keep it; `rbind()` does not, so the
-   exported accessor `is_null_struct()` returns all `FALSE` for any other data
-   frame and errors when the mask no longer matches `nrow()`, never guessing.
+   `subset()` and column selection keep it, and decision 10 carries it
+   through row assignment and vctrs; the exported accessor `is_null_struct()`
+   returns all `FALSE` for any other data frame and errors when the mask no
+   longer matches `nrow()`, never guessing.
    At a null row every field is `NA`, every child list and map `NULL`, and a
    child struct an all-`NA` row whose own mask is `TRUE` if it is optional.
    Reason: `chk$add$path` stays a vector, and Spark-written Delta checkpoints
@@ -248,6 +249,34 @@ agent, each with its reason:
    plain errors like the rest of the package's. Reason: a caller must be able
    to tell a bad selection from an unsupported shape, and tests assert the
    class, with the wording in one snapshot per class.
+10. **The null mask follows every row operation or the operation refuses**
+    (#83), taken 2026-12-23. `[<-.qio_struct` assigns whole rows from a data
+    frame with that data frame's mask (a plain data frame's rows are not
+    null) and leaves the mask alone when only fields or cells change, as
+    `$<-` does; an assignment that adds rows the mask cannot describe is a
+    `qio_error_stale_null_mask` error. Base `rbind()` therefore carries the
+    mask of a struct of plain fields, lists and maps, and refuses a struct
+    holding a struct, whose rows base R extends without the assignment
+    method. For vctrs (and dplyr, tibble and tidyr through it) qio registers
+    `vec_proxy()`, `vec_restore()`, `vec_ptype2()` and `vec_cast()` methods
+    lazily, through `qio_s3_register()` in `.onLoad()`, so vctrs is only a
+    suggestion: the proxy is the fields plus the mask as one more column,
+    `.qio_null`, so slicing (`arrange()`, `filter()`, `slice()`, joins,
+    tibble `[`) and combining (`vec_rbind()`, `bind_rows()`, `vec_c()`,
+    `list_unchop()`) move the mask with the rows. Combining is made to work
+    rather than refused, because it can be done exactly and zulake binds
+    checkpoint parts. A struct combines with a struct, or with a plain data
+    frame (a required struct) into a struct whose plain rows are not null; a
+    row vctrs fills as missing, such as a join's unmatched key, has no struct
+    and is null. Because vctrs restores a combined data frame column by
+    column against its prototype and requires both to have the same columns,
+    a struct's vctrs prototype (`vctrs::vec_ptype()`) carries the `.qio_null`
+    column too, and so does the result of combining only zero-row inputs;
+    every result with rows has the struct's own fields only. A real field
+    named `.qio_null` would be taken for the mask. Rejected: refusing in
+    `vec_ptype2()` (single-input `vec_rbind()` and `bind_rows()` do not call
+    it, and hit a vctrs internal error), and a two-column proxy of fields and
+    mask (the same internal error on every combination).
 
 ## Conversion contracts
 

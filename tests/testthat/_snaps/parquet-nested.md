@@ -25,10 +25,18 @@
 # is_null_struct() follows row subsetting and refuses a stale mask
 
     Code
-      is_null_struct(combined$s)
+      is_null_struct(stale)
     Condition <qio_error_stale_null_mask>
       Error:
-      ! The null mask of this struct column no longer matches its rows; it was probably combined with rbind() after reading.
+      ! The null mask of this struct column no longer matches its rows: they were changed by something that does not carry it. Combine rows with vctrs::vec_rbind() or dplyr::bind_rows(), or read the file again.
+
+# rbind() carries the mask or refuses (#83)
+
+    Code
+      rbind(result[1:2, ], result[3:4, ])
+    Condition <qio_error_stale_null_mask>
+      Error:
+      ! Rows were added to a struct column without saying which are null, as rbind() does to a struct inside a struct. Assign whole rows from a data frame, or combine rows with vctrs::vec_rbind() or dplyr::bind_rows().
 
 # a LIST assembled without its leaf is an internal error
 
