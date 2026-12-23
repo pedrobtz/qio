@@ -7,7 +7,7 @@ then re-vendor from it.
 | Library | Version | Commit | Retrieved | License |
 |---|---|---|---|---|
 | [carquet](https://github.com/Vitruves/carquet) | v0.6.0 | `06efab6dce5475a7faa86f0938d42e9078b6d440` | 2026-06-29 | MIT (`src/carquet/LICENSE`) |
-| [carquet fork](https://github.com/pedrobtz/carquet) | `qio` branch | `9f31d2ecadd985b8e0fc48b53eec038835c16b7b` | 2026-11-26 | MIT (`src/carquet/LICENSE`) |
+| [carquet fork](https://github.com/pedrobtz/carquet) | `qio` branch | `88199c77d70aabb247e9e5e728830270fa4424a6` | 2026-12-23 | MIT (`src/carquet/LICENSE`) |
 | [zstd](https://github.com/facebook/zstd) | v1.5.7 | `f8745da6ff1ad1e7bab384bd1f9d742439278e99` | 2026-06-29 | BSD-3-Clause (`src/zstd/LICENSE`) |
 | [lz4](https://github.com/lz4/lz4) | v1.10.0 | `ebb370ca83af193212df4dcbadcc5d87bc0de2f0` | 2026-06-29 | BSD-2-Clause (`src/lz4/LICENSE`) |
 
@@ -487,6 +487,89 @@ loaded with no values instead of being decoded, and
 values. qio #73 (`nested_shapes-pages-v1.parquet` and `-pages-v2`); carquet
 test `empty_data_page` in `test_nested`. Upstream v0.9.0 still rejects the
 page. **Not yet reported upstream.**
+
+The review of 0.2.0 (qio #94) found that only the relaxed check was killed by
+mutation; the two early returns and the skip loop survived. The skip loop is
+needed and now has its case: a read that *starts* on an empty page.
+`carquet_column_read_batch()` returns early when a page yields nothing, so an
+empty page reached part way through a call only ends that call, and the next
+one steps over it on its own; the loop matters when the call begins there.
+`empty_page-v1.parquet` and `-v2` put Arrow's own empty page right after a
+page of exactly 65,536 values, qio's read chunk for a nested leaf, and without
+the loop qio stops with "yielded 65536 of 65544 values". (An empty page at the
+start of a chunk, or two in a row, reach the loop too, but Apache Arrow reads
+either as the end of the chunk and drops the rest, so neither makes a fixture
+with an independent answer.)
+
+The early returns in `load_next_page_mmap()` and `load_next_page_fread()` are
+kept but are a shortcut, not a fix: on every page Arrow writes they are
+equivalent to decoding. Decoding a page of zero values leaves the same reader
+state the early return sets (loaded, no values, no present values, the
+header and payload sizes), and Arrow decodes such a page's payload like any
+other, refusing it when it is not valid (a payload overwritten with `0xFF`
+fails in Arrow as "corrupt data page" or "corrupt snappy compressed data"). So
+the only pages on which they differ are pages Arrow rejects, where qio skips a
+payload it never needed. Removing either changed no result over every empty
+page in the suite and the behaviour pass (Arrow's empties at five codecs,
+V1 and V2, PLAIN, dictionary and delta encodings, mapped and buffered).
+
+### Bit-pack DELTA_BINARY_PACKED mini-blocks wider than 32 bits (`9edcfed`)
+
+`encoding/delta.c`. **Silent data corruption.** The decoder read
+`(bit_width + 7) / 8` whole bytes per value for widths 33 to 64, and the
+encoder wrote them that way. The format bit-packs every width LSB-first, so of
+those widths only 40, 48, 56 and 64 decoded correctly: an `INT64` delta column
+from any other writer came back silently wrong at widths 33, 34, 44 and 53
+(299 of 300 values at width 33), and at most other widths from 35 to 63 the
+byte-aligned size ran past the page and the read failed as an unsupported
+encoding. Unsorted microsecond timestamps reach these widths with an hour's
+spread, and nested reading made `list<int64>` and timestamp lists common. The
+encoder's matching scheme round-tripped through this decoder, which is why
+carquet's own tests passed. Both directions now pack bit by bit. qio #84
+(`delta_widths.parquet`, `delta_widths-list.parquet`: every width 1-64 for
+`INT64` and 1-32 for `INT32`, values from the generator); carquet test
+`delta_int64_wide_bit_widths` in `test_encodings_extended`, which decodes a
+stream built by a bit-at-a-time reference packer and requires the encoder to
+write the same bytes. **Not reachable from qio's writer**: carquet's default
+encoding is `PLAIN` (`BYTE_STREAM_SPLIT` for floating point), and qio's only
+`carquet_writer_set_column_encoding()` call is `RLE_DICTIONARY` on
+`BYTE_ARRAY`, so qio never writes `DELTA_BINARY_PACKED`. Upstream `main` was
+not checked; **not yet reported upstream.**
+
+### Refuse an RLE run value with bits above the bit width (`0f454e9`)
+
+`encoding/rle.c`. **Corrupt input read as valid data.** An RLE run stores its
+value in `ceil(bit_width / 8)` bytes, so bits above the width can be written,
+but the value is then not one of that width. The generic decoder and the
+`int16` level fast path both masked it into range. For a definition or
+repetition level whose maximum is `2^k - 1` that hid a corrupt level from
+qio's above-the-maximum guard in `qio_file.c`: a list at `max_def` 3 whose run
+said 7 read as 100 present values, and a repetition run of 2 at `max_rep` 1 as
+a valid start of every row. Arrow reports these as malformed levels. The run
+is now a decode error (`CARQUET_ERROR_INVALID_RLE`, or -1 from
+`carquet_rle_decode_levels()`), which qio reports as "cannot decode column".
+qio #88 (`rle_level-def1`, `-def2`, `-def3` and `-rep1.parquet`); carquet test
+`rle_run_value_above_bit_width` in `test_encodings`. **Not yet reported
+upstream.**
+
+### Bound the retained-page pointer fixup by the present values (`88199c7`)
+
+`reader/page_reader.c`. **Undefined behavior, output correct.** A compressed
+`PLAIN` or `DELTA_LENGTH_BYTE_ARRAY` `BYTE_ARRAY` page is copied before the
+decompression buffer is reused, and every decoded value's pointer is moved to
+the copy. The loop ran over the page's level count, but only its present
+values are decoded, densely at the front of the buffer, so on a page with
+nulls the tail held stale pointers from an earlier page and each had an
+unrelated offset added. Those values were never read, but the arithmetic is
+undefined: clang's UBSan reports `pointer index expression ... overflowed` at
+this line, the class of report CRAN's sanitizers flagged in 0.1.1. The mapped
+and buffered loaders now stop at `page_non_null_count`. qio #91
+(`retained_strings.parquet`: a 4 MiB value first, so the decompression buffer
+is sized apart from the small retained copies, then many pages a third null).
+Whether UBSan sees it depends on where the allocator places the two buffers,
+so under `-fsanitize=undefined` the test reports it on most runs on macOS
+arm64, not every one; five repetitions of the test reported it in each of four
+processes before the patch and in none after. **Not yet reported upstream.**
 
 ## Header dependencies
 
