@@ -1,12 +1,13 @@
 # Assurance
 
-How this package meets `.claude/shared/assurance.md`. CI checks this
-file (r-actions `assurance.yml`), so keep the headings and table
+How this package meets the r-skills plugin's `rules/assurance.md`. CI
+checks this file (r-actions `assurance.yml`), so keep the headings and table
 columns as they are.
 
 - **Statuses:** a cell is a fact, `gap #<issue>` or `n/a: <reason>`.
 - **Written:** 2026-11-13 against `d409cc2`, from the tests and the C,
-  not from the design documents. Scripts under `tools/` that no workflow
+  not from the design documents. Nested reading's rows were added on
+  2026-12-23 for 0.2.0, from the critical review of `c3a36d8` (#98). Scripts under `tools/` that no workflow
   calls are by hand, and do not count as a check here.
 - **Gaps are grouped.** The first pass found about 50 gap rows. Filing one
   issue per row would bury the work in near-duplicates, because most rows
@@ -94,7 +95,13 @@ One row per boundary the package crosses. An oracle knows the answer:
 | URL read | `file://` read equals the local read | tests/testthat/test-url.R |
 | URL read | HTTP from a loopback server equals the local read | gap #62 |
 | UTF-8 validation of data values | invalid-UTF-8 fixture; byte-by-byte differential by hand | gap #62 |
-| Nested column skip | Arrow fixture and corpus files; absence asserted | tests/testthat/test-external.R |
+| Nested column decode (struct, LIST, MAP at repetition level 1; null struct, null and empty list, null element) | values written out from the generator's data; one table in six encodings and page layouts compared; Apache Arrow's R reader at every level, every field Arrow returns present unless the skip message names it, duplicate names compared by position | tests/testthat/test-parquet-nested.R; tests/testthat/test-ci-nested-oracle.R (oracles.yml) |
+| Third-party nested writers (Impala, Spark, delta-rs, Databricks checkpoints) | Apache Arrow's R reader; pyarrow null counts recorded in the tests | tests/testthat/test-ci-nested-oracle.R (oracles.yml); tests/testthat/test-parquet-nested.R |
+| Nested shapes refused (repetition level above 1, legacy lists and maps, bare repeated fields, VARIANT) | parquet-testing corpus files and footer-patched fixtures; the skip message's `columns` frame and `read_plan()` notes compared exactly; naming one is a classed error | tests/testthat/test-parquet-nested.R; tests/testthat/test-external.R |
+| Groups sharing a name inside a struct | values written out by hand from the generator's data; Arrow's reader by position | tests/testthat/test-external.R; tests/testthat/test-ci-nested-oracle.R (oracles.yml) |
+| Corrupt levels and lying footers in nested leaves | byte-patched copies of committed fixtures; the error naming the column asserted, no partial result | tests/testthat/test-parquet-nested.R |
+| Empty data pages (vendored patch) | pages-v1 and pages-v2 variants against the default write; a read whose second chunk starts on an empty page | tests/testthat/test-parquet-nested.R; tests/testthat/test-external.R |
+| Retained-page string pointers on pages with fewer values than levels (#91) | values compared with the generator's; clang UBSan over the suite | tests/testthat/test-external.R; native-checks.yml |
 <!-- markdownlint-enable MD013 -->
 
 ## Objects
@@ -114,6 +121,8 @@ cannot apply.
 | writer, append | tests/testthat/test-append.R (refusals; a native failure after a flushed row group restores the file); interrupt gap #60 | n/a: lives only for the call | tests/testthat/test-append.R | tests/testthat/test-append.R |
 | collect worker pool and private readers | tests/testthat/test-parquet-file.R; error while tasks run gap #59 | n/a: runs no R code while the pool exists | gap #60 | tests/testthat/test-parquet-file.R |
 | walk_batches batch reader and pool | tests/testthat/test-parquet-file.R (callback error, then reuse) | gap #45 | tests/testthat/test-parquet-file.R | tests/testthat/test-parquet-file.R |
+| open handle, nested leaf read | tests/testthat/test-parquet-nested.R (decode error part way, then reuse; a nested read inside a `walk_batches()` callback refused, then reuse) | gap #45 | tests/testthat/test-parquet-nested.R | tests/testthat/test-parquet-nested.R |
+| `qio_struct` null mask | tests/testthat/test-parquet-nested.R (base `[`, row assignment, vctrs slicing, dplyr verbs and combining, stale mask refused) | n/a: an R value, holds no native resource | n/a: an R value | n/a: an R value |
 <!-- markdownlint-enable MD013 -->
 
 ## Limits
@@ -144,4 +153,6 @@ One row per limit the package enforces. "Straddled by" is the test of
 | character cache 512 entries, 4096-lookup trial | entries | gap #61 |
 | carquet `max_statistics_size` 32 | bytes | gap #61 |
 | `CARQUET_MAX_GEOSPATIAL_TYPES` 64 | items | gap #55 |
+| `QIO_LEAF_CHUNK` 65536 | level entries | tests/testthat/test-parquet-nested.R |
+| condition messages list the first 5 groups or decimal columns | items | tests/testthat/test-parquet-nested.R; tests/testthat/test-parquet-file.R |
 <!-- markdownlint-enable MD013 -->
