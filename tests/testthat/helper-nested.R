@@ -161,3 +161,43 @@ nested_rows <- function(x, i) {
   }
   reset(x[i, , drop = FALSE])
 }
+
+# A copy of fixture `name` with bytes changed, for the corrupt-file tests.
+# Each edit is c(offset, old, new): a 0-based byte offset (as a hex dump
+# shows it), the byte expected there, and its replacement. The expected byte
+# is checked first, so a regenerated fixture fails loudly instead of being
+# patched somewhere else.
+patched_fixture <- function(name, edits, env = parent.frame()) {
+  bytes <- readBin(ext(name), "raw", file.size(ext(name)))
+  for (edit in edits) {
+    at <- edit[[1]] + 1
+    if (bytes[[at]] != as.raw(edit[[2]])) {
+      stop(
+        "byte ",
+        edit[[1]],
+        " of ",
+        name,
+        " is not ",
+        edit[[2]],
+        call. = FALSE
+      )
+    }
+    bytes[[at]] <- as.raw(edit[[3]])
+  }
+  path <- withr::local_tempfile(fileext = ".parquet", .local_envir = env)
+  writeBin(bytes, path)
+  path
+}
+
+# The rows and classed message of a read that skips nested columns.
+read_skipping <- function(path) {
+  condition <- NULL
+  result <- withCallingHandlers(
+    read_parquet(path),
+    qio_message_nested_skipped = function(m) {
+      condition <<- m
+      invokeRestart("muffleMessage")
+    }
+  )
+  list(result = result, condition = condition)
+}

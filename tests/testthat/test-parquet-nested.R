@@ -405,3 +405,214 @@ test_that("a decode error part way through a nested column leaves no result", {
     expected_nested_shapes()[c("id", "s")]
   )
 })
+
+# --- Refused shapes from other writers (#93) ----------------------------------
+
+test_that("legacy lists are refused, never read as lists of one value (#93)", {
+  # A repeated group named `array`, or `<list>_tuple`, with one field is the
+  # element itself (a struct): Parquet's backward-compatibility rules.
+  path <- ext("nested_legacy.parquet")
+  seen <- read_skipping(path)
+  expect_identical(seen$result, data.frame(id = 1:4))
+  expect_identical(
+    seen$condition$columns,
+    data.frame(
+      path = c("a.array.x", "b.b_tuple.x"),
+      group = c("a", "b"),
+      reason = c("legacy list", "legacy list"),
+      stringsAsFactors = FALSE
+    )
+  )
+  plan <- read_plan(path)
+  expect_identical(plan$shape, c("flat", NA, NA))
+  expect_identical(
+    plan$note[2:3],
+    c(
+      "`a` is a legacy list, which qio does not read",
+      "`b` is a legacy list, which qio does not read"
+    )
+  )
+  file <- open_parquet(path)
+  withr::defer(close_parquet(file))
+  for (selector in c("a", "a.array", "a.array.x", "b", "b.b_tuple.x")) {
+    expect_error(
+      collect(file, columns = selector),
+      class = "qio_error_nested_unsupported",
+      label = selector
+    )
+  }
+
+  # A LIST whose middle level is not repeated, or whose element is: a
+  # repetition_type in the footer changed, zigzag 0x04 (REPEATED) to 0x00
+  # (REQUIRED) for l.list, 0x02 (OPTIONAL) to 0x04 for l.list.element. The
+  # shape is refused before any page is read, so the levels never matter.
+  for (edit in list(c(1913, 0x04, 0x00), c(1926, 0x02, 0x04))) {
+    path <- patched_fixture("nested_shapes-plain.parquet", list(edit))
+    seen <- read_skipping(path)
+    expected <- expected_nested_shapes()
+    expected$l <- NULL
+    expect_identical(seen$result, expected)
+    expect_identical(seen$condition$columns$path, "l.list.element")
+    expect_identical(seen$condition$columns$reason, "legacy list")
+  }
+
+  # parquet-mr's two-level list of lists.
+  path <- ext("old_list_structure.parquet")
+  seen <- read_skipping(path)
+  expect_identical(ncol(seen$result), 0L)
+  expect_identical(nrow(seen$result), 1L)
+  expect_identical(seen$condition$columns$path, "a.array.array")
+  expect_identical(seen$condition$columns$reason, "legacy list")
+  expect_identical(read_plan(path)$shape, NA_character_)
+  expect_error(
+    read_parquet(path, columns = "a"),
+    class = "qio_error_nested_unsupported"
+  )
+})
+
+test_that("bare repeated fields are refused at any depth (#93)", {
+  # An unannotated group over a repeated group.
+  path <- ext("repeated_no_annotation.parquet")
+  seen <- read_skipping(path)
+  expect_identical(seen$result, data.frame(id = 1:6))
+  expect_identical(
+    seen$condition$columns,
+    data.frame(
+      path = c("phoneNumbers.phone.number", "phoneNumbers.phone.kind"),
+      group = c("phoneNumbers.phone", "phoneNumbers.phone"),
+      reason = c("repeated field", "repeated field"),
+      stringsAsFactors = FALSE
+    )
+  )
+  expect_identical(
+    read_plan(path)$note[[2]],
+    "`phoneNumbers.phone` is a repeated field, which qio does not read"
+  )
+  # Its ancestor is not refused: selecting it skips the same leaves.
+  expect_message(
+    expect_identical(
+      read_parquet(path, columns = "phoneNumbers"),
+      nested_frame(stats::setNames(list(), character(0)), 6L)
+    ),
+    class = "qio_message_nested_skipped"
+  )
+  for (selector in c("phoneNumbers.phone", "phoneNumbers.phone.kind")) {
+    expect_error(
+      read_parquet(path, columns = selector),
+      class = "qio_error_nested_unsupported",
+      label = selector
+    )
+  }
+
+  # Repeated leaves, top level and inside a required group.
+  path <- ext("repeated_primitive_no_list.parquet")
+  seen <- read_skipping(path)
+  expect_identical(dim(seen$result), c(4L, 0L))
+  expect_identical(
+    seen$condition$columns,
+    data.frame(
+      path = c(
+        "Int32_list",
+        "String_list",
+        "group_of_lists.Int32_list_in_group",
+        "group_of_lists.String_list_in_group"
+      ),
+      group = c(
+        "Int32_list",
+        "String_list",
+        "group_of_lists.Int32_list_in_group",
+        "group_of_lists.String_list_in_group"
+      ),
+      reason = rep("repeated field", 4L),
+      stringsAsFactors = FALSE
+    )
+  )
+  expect_identical(read_plan(path)$shape, rep(NA_character_, 4L))
+  for (selector in c("Int32_list", "group_of_lists.Int32_list_in_group")) {
+    expect_error(
+      read_parquet(path, columns = selector),
+      class = "qio_error_nested_unsupported",
+      label = selector
+    )
+  }
+})
+
+test_that("a MAP without a value is a legacy map; its neighbours read (#93)", {
+  path <- ext("map_no_value.parquet")
+  seen <- read_skipping(path)
+  keys <- list(1:3, 4:6, 7:9)
+  expect_identical(
+    seen$result$my_map,
+    lapply(keys, function(k) nested_map(k, rep(NA_integer_, 3L)))
+  )
+  expect_identical(seen$result$my_list, keys)
+  expect_identical(names(seen$result), c("my_map", "my_list"))
+  expect_identical(
+    seen$condition$columns,
+    data.frame(
+      path = "my_map_no_v.key_value.key",
+      group = "my_map_no_v",
+      reason = "legacy map",
+      stringsAsFactors = FALSE
+    )
+  )
+  plan <- read_plan(path)
+  expect_identical(plan$shape, c("map", "map", NA, "list"))
+  expect_identical(
+    plan$note[[3]],
+    "`my_map_no_v` is a legacy map, which qio does not read"
+  )
+  expect_error(
+    read_parquet(path, columns = "my_map_no_v"),
+    class = "qio_error_nested_unsupported"
+  )
+
+  # A MAP whose middle level is not repeated, or whose value is: in
+  # nested_shapes-plain.parquet's footer, m.key_value's repetition_type goes
+  # from zigzag 0x04 (REPEATED) to 0x00 (REQUIRED), or m.key_value.value's
+  # from 0x02 (OPTIONAL) to 0x04.
+  for (edit in list(c(1998, 0x04, 0x00), c(2032, 0x02, 0x04))) {
+    path <- patched_fixture("nested_shapes-plain.parquet", list(edit))
+    seen <- read_skipping(path)
+    expected <- expected_nested_shapes()
+    expected$m <- NULL
+    expect_identical(seen$result, expected)
+    expect_identical(
+      seen$condition$columns$path,
+      c("m.key_value.key", "m.key_value.value")
+    )
+    expect_identical(seen$condition$columns$reason, rep("legacy map", 2L))
+  }
+})
+
+test_that("a VARIANT group is refused whole, shredded or not (#93)", {
+  # Without the VARIANT rule its `metadata` and `value` leaves would read as
+  # an ordinary struct of binaries.
+  path <- ext("shredded_variant-case-001.parquet")
+  seen <- read_skipping(path)
+  expect_identical(seen$result, data.frame(id = 1L))
+  expect_identical(
+    seen$condition$columns$path,
+    c(
+      "var.metadata",
+      "var.value",
+      "var.typed_value.list.element.value",
+      "var.typed_value.list.element.typed_value"
+    )
+  )
+  expect_identical(seen$condition$columns$group, rep("var", 4L))
+  expect_identical(seen$condition$columns$reason, rep("VARIANT", 4L))
+  plan <- read_plan(path)
+  expect_identical(plan$shape, c("flat", rep(NA, 4L)))
+  expect_identical(
+    unique(plan$note[-1]),
+    "`var` is a VARIANT, which qio does not read"
+  )
+  for (selector in c("var", "var.metadata", "var.typed_value")) {
+    expect_error(
+      read_parquet(path, columns = selector),
+      class = "qio_error_nested_unsupported",
+      label = selector
+    )
+  }
+})

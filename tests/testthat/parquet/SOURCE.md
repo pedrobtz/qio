@@ -548,6 +548,26 @@ R package reading the same file.
 | `nested_long.parquet` | lists ending one entry before, at, and one after qio's 65,536-entry read chunk |
 | `duplicate_paths.parquet` | two columns named `x` (`DATE`, `INT32`) and three named `y` (`TIMESTAMP`, `DOUBLE`, `STRING`), for #44 |
 | `nested_sibling_groups.parquet` | `s: struct<g: struct<v: int32>, g: struct<v: string>>`, two groups sharing a name inside a struct, with a null at each level (#92); written with `pyarrow` 27.0.0 |
+| `nested_legacy.parquet` | two legacy lists that only Parquet's backward-compatibility rules tell from a `LIST`: a repeated group named `array`, and one named `b_tuple` under `b`, each holding one field (#93). Written as standard `LIST`s with `pyarrow` 27.0.0 (`store_schema=False`), then the repeated group and element renamed in the footer by the generator's Thrift codec; no level changes, so the pages are untouched. `pyarrow` reads both back as lists of structs, as the rules say |
+
+The two files marked `pyarrow` 27.0.0 were added later: the generator was run
+into a scratch directory and only they were copied, so the other files keep
+their 25.0.0 bytes.
+
+### Refused shapes from the Apache corpus (#93)
+
+Copied verbatim from
+[apache/parquet-testing](https://github.com/apache/parquet-testing) at the
+commit pinned above (`1a2a75127be06fc0123f03ebd36c966f7beda27d`), Apache
+License 2.0. qio refuses a shape in each; the tests assert the reason it gives.
+
+| File | Upstream path | Shape and the reason qio gives |
+|---|---|---|
+| `old_list_structure.parquet` | `data/old_list_structure.parquet` | `a (LIST)` over `repeated group array (LIST)` over `repeated int32 array`, parquet-mr's two-level list of lists: "legacy list" |
+| `repeated_no_annotation.parquet` | `data/repeated_no_annotation.parquet` | an unannotated `phoneNumbers` group over `repeated group phone`: "repeated field" |
+| `repeated_primitive_no_list.parquet` | `data/repeated_primitive_no_list.parquet` | top-level `repeated int32` and `repeated binary` leaves, and the same inside a required group: "repeated field" |
+| `map_no_value.parquet` | `data/map_no_value.parquet` | `my_map_no_v (MAP)` whose `key_value` holds a key and no value: "legacy map"; `my_map` and `my_list` beside it read |
+| `shredded_variant-case-001.parquet` | `shredded_variant/case-001.parquet` | a shredded `VARIANT` group (`metadata`, `value`, `typed_value`): "VARIANT" |
 
 ### Delta checkpoints (`delta/`)
 
