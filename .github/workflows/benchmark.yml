@@ -34,6 +34,7 @@ permissions: read-all
 jobs:
   benchmark:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
@@ -89,6 +90,7 @@ jobs:
   # quoting a figure.
   compare-readers:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}

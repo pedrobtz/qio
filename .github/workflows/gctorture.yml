@@ -1,10 +1,11 @@
 on:
   # No `push:`: a pull request already checks its merge with main,
   # and the schedule checks main (r-actions README, "Pushes to main").
+  # Weekly now that 0.2.0 is released; daily ("17 3 * * *") while a release
+  # is in active development (packages/CLAUDE.md, the gctorture schedule).
   schedule:
-    - cron: "17 3 * * *"
-  # The same filter on pull requests, and `labeled` so that adding `full-ci`
-  # reruns it at the sensitive step.
+    - cron: "17 3 * * 1"
+  # Pull requests that change the C only.
   pull_request:
     types: [opened, synchronize, reopened, labeled]
     paths:
@@ -29,15 +30,18 @@ concurrency:
 # meant waiting an hour to learn which job produced it.
 #
 # The cost also grows with the suite: about five seconds per added assertion,
-# against the reusable workflow's `timeout-minutes` input, 120 by default. The
+# against the `timeout-minutes` input, 240 here. The
 # job would fail *as a timeout* -- which reads like an infrastructure flake
 # rather than the real signal it is -- so raise that input here before the
 # suite reaches it.
 #
-# `profile: quick` runs at step 500, a few minutes instead of the most of an
-# hour step 20 took, so a pull request that changes C gets an answer while it
-# is open; the push to main, a `full-ci` label, or a dispatch runs at step 100,
-# the sensitive step since 2026-12-03 (r-actions v1.49.0).
+# Every pull request, `full-ci` included, runs the quick step (500) under a
+# 10-minute budget past which the check fails red, so a pull request that
+# changes C gets an answer while it is open; the schedule and a dispatch run
+# step 100, the sensitive step since 2026-12-03 (r-actions v1.49.0), with no
+# budget. This is r-actions' examples/gctorture.yml. Dispatch it on the
+# branch with `gh workflow run gctorture.yml --ref <branch>` before a release
+# or a PROTECT or finalizer change.
 #
 # Tests are deliberately not in the path filter. A test can reveal a PROTECT
 # bug but cannot introduce one, so new coverage over unchanged C is caught by
@@ -48,4 +52,51 @@ jobs:
   gctorture:
     uses: pedrobtz/r-actions/.github/workflows/gctorture.yml@v1
     with:
-      profile: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-ci') && 'quick' || 'full' }}
+      profile: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'full' || 'quick' }}
+      # Inverted, because `cond && 0 || 10` is always 10: an expression
+      # treats 0 as false.
+      test-timeout-minutes: ${{ (github.event_name != 'schedule' && github.event_name != 'workflow_dispatch') && 10 || 0 }}
+      timeout-minutes: 240
+
+  # A scheduled failure otherwise notifies only whoever last edited the cron
+  # line. This keeps one open issue, labelled gctorture, while the scheduled
+  # run is red: it opens it, comments on it at each further failure, and
+  # closes it on the next green run.
+  report:
+    needs: gctorture
+    # always(), so a failed or timed-out run is reported rather than skipping
+    # this job; skipped means a docs-only change and says nothing.
+    if: ${{ always() && github.event_name == 'schedule' && needs.gctorture.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open, update or close the gctorture issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RESULT: ${{ needs.gctorture.result }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          open=$(gh issue list --repo "$REPO" --label gctorture --state open \
+                   --json number --jq '.[0].number // empty')
+          if [ "$RESULT" = success ]; then
+            if [ -n "$open" ]; then
+              gh issue close "$open" --repo "$REPO" --comment "Green again on ${SHA:0:7}: $RUN"
+            fi
+            exit 0
+          fi
+          # A job that reached timeout-minutes is `cancelled`; that is a
+          # failure here too.
+          body="Scheduled gctorture at step 100 ended \`$RESULT\` on ${SHA:0:7}: $RUN"
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --repo "$REPO" --body "$body"
+          else
+            gh label create gctorture --repo "$REPO" --color B60205 \
+              --description "Scheduled gctorture run is failing" --force
+            gh issue create --repo "$REPO" --label gctorture \
+              --title "Scheduled gctorture fails" --body "$body"
+          fi
