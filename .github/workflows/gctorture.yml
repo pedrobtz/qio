@@ -35,7 +35,7 @@ concurrency:
 # rather than the real signal it is -- so raise that input here before the
 # suite reaches it.
 #
-# Every pull request, `full-ci` included, runs the quick step (500) under a
+# Every pull request, `full-ci` included, runs the quick step (1000) under a
 # 10-minute budget past which the check fails red, so a pull request that
 # changes C gets an answer while it is open; the schedule and a dispatch run
 # step 100, the sensitive step since 2026-12-03 (r-actions v1.49.0), with no
@@ -53,6 +53,10 @@ jobs:
     uses: pedrobtz/r-actions/.github/workflows/gctorture.yml@v1
     with:
       profile: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'full' || 'quick' }}
+      # At r-actions' default quick step, 500, the tests took 8.5 of the
+      # budget's 10 minutes on #118 (job 9.7); 1000 leaves room for the suite
+      # to grow. ci.md: raise the quick step, never cut full.
+      quick-step: 1000
       # Inverted, because `cond && 0 || 10` is always 10: an expression
       # treats 0 as false.
       test-timeout-minutes: ${{ (github.event_name != 'schedule' && github.event_name != 'workflow_dispatch') && 10 || 0 }}

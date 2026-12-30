@@ -162,7 +162,7 @@ columns in parallel. Persistent handles default to buffered I/O.
   Valgrind.
 - `gctorture.yml`: its own workflow, run only when `src/**` changes (vendored
   trees included), because it costs about nine times the other native jobs
-  combined. Pull requests, `full-ci` included, run step 500 under a
+  combined. Pull requests, `full-ci` included, run step 1000 under a
   10-minute budget; step 100 runs weekly and on dispatch, with one
   `gctorture` issue while the schedule is red. Dispatch it by hand for a
   release or for a change that alters how C is called without changing C.
