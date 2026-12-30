@@ -20,6 +20,7 @@ permissions: read-all
 jobs:
   patch-drift:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     name: carquet patch drift
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +34,7 @@ jobs:
 
   header-deps:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     name: vendored header dependencies
     steps:
       - uses: actions/checkout@v4
