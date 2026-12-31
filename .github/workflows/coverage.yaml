@@ -1,9 +1,8 @@
 on:
-  # No `push:`: a pull request already checks its merge with main,
-  # and the schedule checks main (r-actions README, "Pushes to main").
+  # Main only, weekly and on demand: no pull request runs coverage
+  # (maintainer, 2026-12-31).
   schedule:
     - cron: "27 12 * * 6"
-  pull_request:
   workflow_dispatch:
 
 name: coverage.yaml
